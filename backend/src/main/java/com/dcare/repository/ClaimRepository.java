@@ -19,6 +19,7 @@ public interface ClaimRepository extends JpaRepository<Claim, UUID> {
     List<Claim> findAllByOrderByCreatedAtDesc();
     List<Claim> findByPolicyNumber(String policyNumber);
     List<Claim> findByVehicleNumber(String vehicleNumber);
+    Optional<Claim> findFirstByInvoiceNumberIgnoreCaseAndIdNot(String invoiceNumber, UUID claimId);
     long countByStatus(ClaimStatus status);
     long countByRiskLevel(RiskLevel riskLevel);
 }

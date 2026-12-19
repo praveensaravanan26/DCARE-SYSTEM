@@ -68,7 +68,13 @@ public class AnalyticsService {
 
         Map<String, Object> modelMetrics = new HashMap<>();
         try {
-            File metricsFile = new File("/Users/praveensaravanan/Desktop/DCARE_Final_Year_Project/models/model_metrics.json");
+            File metricsFile = new File("models/model_metrics.json");
+            if (!metricsFile.exists()) {
+                metricsFile = new File("../models/model_metrics.json");
+            }
+            if (!metricsFile.exists()) {
+                metricsFile = new File("/Users/praveensaravanan/Desktop/DCARE_Final_Year_Project/models/model_metrics.json");
+            }
             if (metricsFile.exists()) {
                 modelMetrics = objectMapper.readValue(metricsFile, Map.class);
             } else {

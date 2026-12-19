@@ -88,11 +88,15 @@ export const api = {
     });
     return handleResponse(res);
   },
-  correctField: async (claimId, fieldName, correctedValue, note = '') => {
+  correctField: async (claimId, fieldName, correctedValue, note = '', fieldId = null) => {
+    const body = { fieldName, correctedValue, note };
+    if (fieldId) {
+      body.fieldId = fieldId;
+    }
     const res = await fetch(`${BASE_URL}/claims/${claimId}/fields/correct`, {
       method: 'POST',
       headers: getHeaders(),
-      body: JSON.stringify({ fieldName, correctedValue, note }),
+      body: JSON.stringify(body),
     });
     return handleResponse(res);
   },

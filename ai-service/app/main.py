@@ -6,6 +6,7 @@ hybrid ML risk scoring, and SHAP explainability.
 
 import os
 import sys
+from contextlib import asynccontextmanager
 
 # Ensure local imports resolve
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -19,10 +20,25 @@ from preprocessing.document_processor import extract_text_from_file, classify_do
 from preprocessing.consistency_engine import ConsistencyEngine
 from inference.risk_engine import RiskEngine
 
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MODELS_DIR = os.environ.get("DCARE_MODELS_DIR", os.path.join(PROJECT_ROOT, "models"))
+risk_engine = None
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global risk_engine
+    try:
+        risk_engine = RiskEngine(MODELS_DIR)
+        print("[+] DCARE AI Models & SHAP Engine Loaded Successfully.")
+    except Exception as e:
+        print(f"[!] Warning: Could not initialize RiskEngine on startup: {e}")
+    yield
+
 app = FastAPI(
     title="DCARE AI & Document Intelligence Service",
     description="Automated Insurance Claim Processing, Document Intelligence, Cross-Document Consistency & Explainable Risk Evaluation",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
 
 app.add_middleware(
@@ -33,17 +49,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-MODELS_DIR = "/Users/praveensaravanan/Desktop/DCARE_Final_Year_Project/models"
-risk_engine = None
-
-@app.on_event("startup")
-def load_resources():
-    global risk_engine
-    try:
-        risk_engine = RiskEngine(MODELS_DIR)
-        print("[+] DCARE AI Models & SHAP Engine Loaded Successfully.")
-    except Exception as e:
-        print(f"[!] Warning: Could not initialize RiskEngine on startup: {e}")
+@app.get("/")
+def root():
+    return {
+        "service": "DCARE AI & Document Intelligence Service",
+        "version": "1.0.0",
+        "status": "UP",
+        "models_loaded": risk_engine is not None,
+        "docs_url": "/docs"
+    }
 
 class OcrRequest(BaseModel):
     file_path: str
@@ -61,6 +75,7 @@ class FullAssessmentRequest(BaseModel):
     documents: List[Dict[str, Any]] = []
     extracted_fields: Dict[str, Any] = {}
     historical_features: Dict[str, Any] = {}
+    reused_invoices: List[Dict[str, Any]] = []
 
 @app.get("/health")
 def health_check():
@@ -116,7 +131,8 @@ def full_assessment_endpoint(req: FullAssessmentRequest):
         'incident_date': req.incident_date,
         'claimed_amount': req.claimed_amount,
         'garage_name': req.garage_name,
-        'invoice_number': req.invoice_number
+        'invoice_number': req.invoice_number,
+        'reused_invoices': req.reused_invoices
     }
     
     # 1. Run cross-document consistency engine

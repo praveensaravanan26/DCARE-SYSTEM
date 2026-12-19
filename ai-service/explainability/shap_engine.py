@@ -54,14 +54,21 @@ class ShapEngine:
 
         contributions = []
         for col, val, s_val in zip(self.feature_columns, df.iloc[0], sv):
+            sv_float = float(s_val)
+            if sv_float > 1e-6:
+                impact = 'INCREASES_RISK'
+            elif sv_float < -1e-6:
+                impact = 'DECREASES_RISK'
+            else:
+                impact = 'NEUTRAL'
             contributions.append({
                 'feature_key': col,
                 'feature_name': FEATURE_NAMES_MAP.get(col, col),
                 'value': float(val),
-                'shap_value': float(s_val),
-                'abs_shap': abs(float(s_val)),
-                'impact': 'INCREASES_RISK' if s_val > 0 else 'DECREASES_RISK',
-                'interpretation': self._get_feature_interpretation(col, val, s_val)
+                'shap_value': sv_float,
+                'abs_shap': abs(sv_float),
+                'impact': impact,
+                'interpretation': self._get_feature_interpretation(col, float(val), sv_float)
             })
 
         # Sort by absolute magnitude of SHAP contribution
@@ -79,26 +86,28 @@ class ShapEngine:
         }
 
     def _get_feature_interpretation(self, col: str, val: float, shap_val: float) -> str:
+        if abs(shap_val) <= 1e-6:
+            return f"Neutral model contribution (value {val:.2f} did not shift the supervised XGBoost score on this split)."
         if col == 'document_mismatch_count':
-            if val > 0:
+            if val > 0 and shap_val > 0:
                 return f"{int(val)} cross-document discrepancies contributed to higher risk scoring."
             return "Document data alignment lowered risk profile."
         elif col == 'claim_amount_zscore':
-            if val > 1.5:
+            if val > 1.5 and shap_val > 0:
                 return f"Standardized amount deviation ({val:.2f} Z-Score) contributed to elevated risk signal."
             return "Claimed amount is within typical statistical variance for this policy."
         elif col == 'claim_frequency_90d':
-            if val > 0:
+            if val > 0 and shap_val > 0:
                 return f"Filing of {int(val)} claims within 90 days contributed to increased evaluation scrutiny."
-            return "Zero claims in past 90 days contributed positively to standard processing."
+            return "Claim frequency profile did not elevate the supervised score."
         elif col == 'duplicate_indicator':
-            if val > 0:
+            if val > 0 and shap_val > 0:
                 return "Cryptographic document hash duplication contributed significantly to risk scoring."
-            return "Unique document verification passed."
+            return "Unique document verification lowered risk signal."
         elif col == 'days_since_last_claim':
-            if val < 45:
+            if val < 45 and shap_val > 0:
                 return f"Short interval of {int(val)} days since previous claim elevated pattern alert."
-            return "Normal claim separation timeline observed."
+            return "Claim separation timeline lowered risk signal."
         else:
             direction = "elevated" if shap_val > 0 else "reduced"
             return f"Feature value of {val:.2f} {direction} the predictive risk signal."

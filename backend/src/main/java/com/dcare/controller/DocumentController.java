@@ -1,10 +1,12 @@
 package com.dcare.controller;
 
+import com.dcare.exception.ResourceNotFoundException;
 import com.dcare.model.ClaimDocument;
 import com.dcare.model.DocumentType;
 import com.dcare.model.User;
 import com.dcare.repository.ClaimDocumentRepository;
 import com.dcare.repository.UserRepository;
+import com.dcare.service.ClaimService;
 import com.dcare.service.DocumentService;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -24,11 +26,13 @@ import java.util.UUID;
 public class DocumentController {
 
     private final DocumentService documentService;
+    private final ClaimService claimService;
     private final ClaimDocumentRepository claimDocumentRepository;
     private final UserRepository userRepository;
 
-    public DocumentController(DocumentService documentService, ClaimDocumentRepository claimDocumentRepository, UserRepository userRepository) {
+    public DocumentController(DocumentService documentService, ClaimService claimService, ClaimDocumentRepository claimDocumentRepository, UserRepository userRepository) {
         this.documentService = documentService;
+        this.claimService = claimService;
         this.claimDocumentRepository = claimDocumentRepository;
         this.userRepository = userRepository;
     }
@@ -42,16 +46,30 @@ public class DocumentController {
                                                         @RequestParam("documentType") DocumentType documentType,
                                                         @RequestParam("file") MultipartFile file,
                                                         @AuthenticationPrincipal String email) {
-        return ResponseEntity.ok(documentService.uploadDocument(id, documentType, file, getUser(email)));
+        User user = getUser(email);
+        if (user != null) {
+            claimService.getClaimById(id, user);
+        }
+        return ResponseEntity.ok(documentService.uploadDocument(id, documentType, file, user));
     }
 
     @GetMapping("/claims/{id}/documents")
-    public ResponseEntity<List<ClaimDocument>> getDocumentsForClaim(@PathVariable UUID id) {
+    public ResponseEntity<List<ClaimDocument>> getDocumentsForClaim(@PathVariable UUID id,
+                                                                    @AuthenticationPrincipal String email) {
+        User user = getUser(email);
+        if (user != null) {
+            claimService.getClaimById(id, user);
+        }
         return ResponseEntity.ok(documentService.getDocumentsForClaim(id));
     }
 
     @GetMapping("/claims/{id}/extraction")
-    public ResponseEntity<?> getExtractedFields(@PathVariable UUID id) {
+    public ResponseEntity<?> getExtractedFields(@PathVariable UUID id,
+                                                @AuthenticationPrincipal String email) {
+        User user = getUser(email);
+        if (user != null) {
+            claimService.getClaimById(id, user);
+        }
         return ResponseEntity.ok(documentService.getExtractedFieldsForClaim(id));
     }
 
@@ -63,7 +81,8 @@ public class DocumentController {
 
     @GetMapping("/documents/download/{id}")
     public ResponseEntity<Resource> downloadDocument(@PathVariable UUID id) {
-        ClaimDocument doc = claimDocumentRepository.findById(id).orElseThrow();
+        ClaimDocument doc = claimDocumentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Document not found with ID: " + id));
         File file = new File(doc.getFilePath());
         if (!file.exists()) {
             return ResponseEntity.notFound().build();

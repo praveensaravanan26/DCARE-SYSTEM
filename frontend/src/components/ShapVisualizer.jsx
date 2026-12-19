@@ -35,8 +35,9 @@ export const ShapVisualizer = ({ shapSummary }) => {
 
       <div className="p-4 space-y-4">
         {contributors.map((c, idx) => {
-          const isPositive = c.shap_value > 0;
-          const pct = Math.min(100, Math.round(c.abs_shap * 100 * 2.5));
+          const isPositive = c.shap_value > 1e-6;
+          const isNegative = c.shap_value < -1e-6;
+          const pct = isPositive || isNegative ? Math.min(100, Math.round(c.abs_shap * 100 * 2.5)) : 4;
 
           return (
             <div key={idx} className="bg-slate-900/60 p-3 rounded-lg border border-slate-800">
@@ -44,7 +45,7 @@ export const ShapVisualizer = ({ shapSummary }) => {
                 <span className="text-xs font-semibold text-slate-200">
                   {c.feature_name}
                 </span>
-                <span className={`text-xs font-mono font-bold ${isPositive ? 'text-orange-400' : 'text-emerald-400'}`}>
+                <span className={`text-xs font-mono font-bold ${isPositive ? 'text-orange-400' : isNegative ? 'text-emerald-400' : 'text-slate-400'}`}>
                   {isPositive ? '+' : ''}{c.shap_value.toFixed(3)}
                 </span>
               </div>
@@ -52,8 +53,8 @@ export const ShapVisualizer = ({ shapSummary }) => {
               {/* Bar Graph */}
               <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden flex">
                 <div
-                  className={`h-full rounded-full transition-all duration-500 ${isPositive ? 'bg-orange-500' : 'bg-emerald-500'}`}
-                  style={{ width: `${Math.max(8, pct)}%` }}
+                  className={`h-full rounded-full transition-all duration-500 ${isPositive ? 'bg-orange-500' : isNegative ? 'bg-emerald-500' : 'bg-slate-500'}`}
+                  style={{ width: `${Math.max(isPositive || isNegative ? 8 : 3, pct)}%` }}
                 />
               </div>
 

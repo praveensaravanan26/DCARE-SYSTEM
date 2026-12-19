@@ -54,11 +54,15 @@ public class ClaimController {
     @PostMapping("/{id}/evaluate")
     public ResponseEntity<Map<String, Object>> evaluateClaimRisk(@PathVariable UUID id,
                                                                  @AuthenticationPrincipal String email) {
-        return ResponseEntity.ok(claimService.evaluateClaimRisk(id, getUser(email)));
+        User user = getUser(email);
+        claimService.getClaimById(id, user);
+        return ResponseEntity.ok(claimService.evaluateClaimRisk(id, user));
     }
 
     @GetMapping("/{id}/risk")
-    public ResponseEntity<Map<String, Object>> getRiskDetails(@PathVariable UUID id) {
+    public ResponseEntity<Map<String, Object>> getRiskDetails(@PathVariable UUID id,
+                                                              @AuthenticationPrincipal String email) {
+        claimService.getClaimById(id, getUser(email));
         return ResponseEntity.ok(claimService.getRiskDetails(id));
     }
 
@@ -66,6 +70,8 @@ public class ClaimController {
     public ResponseEntity<?> correctField(@PathVariable UUID id,
                                           @Valid @RequestBody FieldCorrectionRequest request,
                                           @AuthenticationPrincipal String email) {
-        return ResponseEntity.ok(documentService.correctExtractedField(id, request.getFieldName(), request.getCorrectedValue(), getUser(email)));
+        User user = getUser(email);
+        claimService.getClaimById(id, user);
+        return ResponseEntity.ok(documentService.correctExtractedField(id, request.getFieldId(), request.getFieldName(), request.getCorrectedValue(), user));
     }
 }

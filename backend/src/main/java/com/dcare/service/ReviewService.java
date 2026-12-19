@@ -46,7 +46,11 @@ public class ReviewService {
             case REQUEST_INFORMATION -> newStatus = ClaimStatus.VALIDATION_REQUIRED;
             case SEND_TO_INVESTIGATION -> {
                 newStatus = ClaimStatus.INVESTIGATION;
-                claim.setAssignedInvestigatorId(currentUser.getId());
+                if (currentUser.getRole() == Role.ROLE_FRAUD_INVESTIGATOR) {
+                    claim.setAssignedInvestigatorId(currentUser.getId());
+                } else if (currentUser.getRole() == Role.ROLE_CLAIM_OFFICER) {
+                    claim.setAssignedOfficerId(currentUser.getId());
+                }
             }
             default -> newStatus = ClaimStatus.ENHANCED_REVIEW;
         }

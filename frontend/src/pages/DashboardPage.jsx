@@ -24,6 +24,7 @@ import {
 export const DashboardPage = () => {
   const { user, isCustomer, isOfficer, isInvestigator, isAdmin } = useAuth();
   const [claims, setClaims] = useState([]);
+  const [policies, setPolicies] = useState([]);
   const [pendingApprovals, setPendingApprovals] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -34,8 +35,12 @@ export const DashboardPage = () => {
   const loadDashboardData = async () => {
     setLoading(true);
     try {
-      const claimsData = await api.getClaims().catch(() => []);
+      const [claimsData, policiesData] = await Promise.all([
+        api.getClaims().catch(() => []),
+        api.getPolicies().catch(() => [])
+      ]);
       setClaims(claimsData || []);
+      setPolicies(policiesData || []);
 
       if (user?.role === 'ROLE_ADMIN') {
         const pending = await api.getPendingApprovals().catch(() => []);
@@ -48,7 +53,10 @@ export const DashboardPage = () => {
     }
   };
 
-  const pendingReview = claims.filter((c) => c.status === 'SUBMITTED' || c.status === 'UNDER_REVIEW');
+  const pendingReview = claims.filter((c) =>
+    ['SUBMITTED', 'DOCUMENT_PROCESSING', 'VALIDATION_REQUIRED', 'RISK_ASSESSED', 'ENHANCED_REVIEW', 'INVESTIGATION'].includes(c.status)
+  );
+  const activePolicy = policies[0] || null;
   const highRiskClaims = claims.filter((c) => c.riskLevel === 'HIGH' || c.riskLevel === 'CRITICAL');
   const approvedClaims = claims.filter((c) => c.status === 'APPROVED');
   const totalSettledValue = approvedClaims.reduce((acc, c) => acc + (Number(c.claimedAmount) || 0), 0);
@@ -311,15 +319,17 @@ export const DashboardPage = () => {
                 <div className="p-3 rounded-lg bg-slate-950 border border-slate-800">
                   <div className="flex justify-between text-xs">
                     <span className="text-slate-400">Policy:</span>
-                    <span className="font-mono font-bold text-slate-200">POL-2026-8841</span>
+                    <span className="font-mono font-bold text-slate-200">{activePolicy?.policyNumber || 'N/A'}</span>
                   </div>
                   <div className="flex justify-between text-xs mt-1">
                     <span className="text-slate-400">Coverage:</span>
-                    <span className="text-emerald-400 font-semibold">Comprehensive Auto</span>
+                    <span className="text-emerald-400 font-semibold">{activePolicy?.policyType?.replace(/_/g, ' ') || 'Comprehensive Auto'}</span>
                   </div>
                   <div className="flex justify-between text-xs mt-1">
                     <span className="text-slate-400">Max Limit:</span>
-                    <span className="font-mono text-slate-300">$100,000.00</span>
+                    <span className="font-mono text-slate-300">
+                      ${Number(activePolicy?.coverageAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </span>
                   </div>
                 </div>
               </div>

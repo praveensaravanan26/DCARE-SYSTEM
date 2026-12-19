@@ -107,9 +107,9 @@ public class DocumentService {
                     "DOCUMENT_UPLOADED", "CLAIM_DOCUMENT", savedDoc.getId().toString(),
                     "Uploaded " + documentType + " (" + originalFilename + ") for Claim #" + claim.getClaimNumber(), null);
 
-            processDocument(savedDoc.getId(), currentUser);
+            ClaimDocument processedDoc = processDocument(savedDoc.getId(), currentUser);
 
-            return savedDoc;
+            return processedDoc;
         } catch (Exception e) {
             log.error("Failed to store file: {}", originalFilename, e);
             throw new InvalidOperationException("Failed to upload document: " + e.getMessage());
@@ -182,12 +182,20 @@ public class DocumentService {
     }
 
     @Transactional
-    public ExtractedField correctExtractedField(UUID claimId, String fieldName, String correctedValue, User currentUser) {
-        ExtractedField field = extractedFieldRepository.findByClaimIdAndFieldName(claimId, fieldName)
-                .orElse(ExtractedField.builder()
-                        .claimId(claimId)
-                        .fieldName(fieldName)
-                        .build());
+    public ExtractedField correctExtractedField(UUID claimId, UUID fieldId, String fieldName, String correctedValue, User currentUser) {
+        ExtractedField field = null;
+        if (fieldId != null) {
+            field = extractedFieldRepository.findById(fieldId)
+                    .filter(f -> f.getClaimId().equals(claimId))
+                    .orElse(null);
+        }
+        if (field == null) {
+            field = extractedFieldRepository.findFirstByClaimIdAndFieldNameOrderByUpdatedAtDesc(claimId, fieldName)
+                    .orElse(ExtractedField.builder()
+                            .claimId(claimId)
+                            .fieldName(fieldName)
+                            .build());
+        }
 
         String oldValue = field.getNormalizedValue();
         field.setRawValue(correctedValue);
@@ -202,5 +210,9 @@ public class DocumentService {
                 "Field '" + fieldName + "' corrected from '" + oldValue + "' to '" + correctedValue + "'", null);
 
         return savedField;
+    }
+
+    public ExtractedField correctExtractedField(UUID claimId, String fieldName, String correctedValue, User currentUser) {
+        return correctExtractedField(claimId, null, fieldName, correctedValue, currentUser);
     }
 }

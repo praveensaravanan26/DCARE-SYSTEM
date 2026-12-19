@@ -28,11 +28,35 @@ class ConsistencyEngine:
         claim_policy = str(claim_data.get('policy_number', '')).strip().upper()
         claim_invoice = str(claim_data.get('invoice_number', '')).strip()
         
-        # 1. Check Document Hash Duplicates
+        # 1. Check Document Hash Duplicates (within claim and across prior claims)
         seen_hashes = {}
         for doc in documents:
             fhash = doc.get('file_hash')
             dtype = doc.get('document_type', 'DOCUMENT')
+            if doc.get('cross_claim_duplicate'):
+                duplicate_indicator = 1
+                dup_claim_id = doc.get('duplicate_claim_id', 'prior claim')
+                validations.append({
+                    'rule_name': 'CROSS_CLAIM_DUPLICATE_DOCUMENT',
+                    'category': 'DUPLICATE_DETECTION',
+                    'status': 'FAILED',
+                    'severity': 'CRITICAL',
+                    'description': f"Identical SHA-256 document hash previously submitted under another claim ({str(dup_claim_id)[:8]}...).",
+                    'detected_value': (fhash[:16] + "...") if fhash else 'MATCH',
+                    'expected_value': 'Unique Document Across Claims',
+                    'source_document_type': dtype,
+                    'target_document_type': 'PRIOR_CLAIM'
+                })
+                evidence.append({
+                    'type': 'DUPLICATE_DOCUMENT',
+                    'description': f"Exact file hash collision detected between {dtype} and an existing document in another claim ({str(dup_claim_id)[:8]}...).",
+                    'severity': 'CRITICAL',
+                    'source_doc': dtype,
+                    'source_field': 'file_hash_sha256',
+                    'detected_value': (fhash[:16] + "...") if fhash else 'DUPLICATE',
+                    'expected_value': 'Distinct File Hash',
+                    'contribution': 30.0
+                })
             if fhash and fhash in seen_hashes:
                 duplicate_indicator = 1
                 validations.append({
@@ -58,6 +82,74 @@ class ConsistencyEngine:
                 })
             elif fhash:
                 seen_hashes[fhash] = dtype
+
+        # 1b. Check Cross-Claim Invoice Number Reuse
+        reused_invoices = claim_data.get('reused_invoices') or []
+        for reused in reused_invoices:
+            inv_num = reused.get('invoice_number', '')
+            other_claim = reused.get('other_claim_number', 'prior claim')
+            invoice_reuse_indicator = 1
+            validations.append({
+                'rule_name': 'INVOICE_NUMBER_REUSE',
+                'category': 'DUPLICATE_DETECTION',
+                'status': 'FAILED',
+                'severity': 'CRITICAL',
+                'description': f"Invoice number {inv_num} was already submitted on prior claim {other_claim}. Possible duplicate billing.",
+                'detected_value': str(inv_num),
+                'expected_value': 'Unique Invoice Number',
+                'source_document_type': 'REPAIR_INVOICE',
+                'target_document_type': 'PRIOR_CLAIM'
+            })
+            evidence.append({
+                'type': 'DUPLICATE_INVOICE',
+                'description': f"Invoice reference {inv_num} collides with existing claim {other_claim}.",
+                'severity': 'CRITICAL',
+                'source_doc': 'REPAIR_INVOICE',
+                'source_field': 'invoice_number',
+                'detected_value': str(inv_num),
+                'expected_value': f"Not used on {other_claim}",
+                'contribution': 28.0
+            })
+
+        # 1c. Check Policy Number Consistency
+        extracted_policy = extracted_fields.get('policy_number')
+        if extracted_policy and claim_policy:
+            norm_ext_pol = str(extracted_policy).strip().upper()
+            if norm_ext_pol != claim_policy:
+                mismatch_count += 1
+                validations.append({
+                    'rule_name': 'POLICY_NUMBER_MISMATCH',
+                    'category': 'CROSS_DOCUMENT_CONSISTENCY',
+                    'status': 'FAILED',
+                    'severity': 'HIGH',
+                    'description': f"Policy number mismatch: Claim specifies {claim_policy} while document lists {norm_ext_pol}.",
+                    'detected_value': norm_ext_pol,
+                    'expected_value': claim_policy,
+                    'source_document_type': 'DOCUMENT',
+                    'target_document_type': 'CLAIM'
+                })
+                evidence.append({
+                    'type': 'DOCUMENT_MISMATCH',
+                    'description': f"Policy reference discrepancy ({norm_ext_pol} vs {claim_policy}).",
+                    'severity': 'HIGH',
+                    'source_doc': 'DOCUMENT',
+                    'source_field': 'policy_number',
+                    'detected_value': norm_ext_pol,
+                    'expected_value': claim_policy,
+                    'contribution': 20.0
+                })
+            else:
+                validations.append({
+                    'rule_name': 'POLICY_NUMBER_MISMATCH',
+                    'category': 'CROSS_DOCUMENT_CONSISTENCY',
+                    'status': 'PASSED',
+                    'severity': 'LOW',
+                    'description': f"Policy number ({claim_policy}) verified consistently across documents.",
+                    'detected_value': norm_ext_pol,
+                    'expected_value': claim_policy,
+                    'source_document_type': 'ALL',
+                    'target_document_type': 'ALL'
+                })
 
         # 2. Check Incident Date Consistency
         extracted_date = extracted_fields.get('incident_date')
@@ -100,7 +192,7 @@ class ConsistencyEngine:
 
         # 3. Check Amount Consistency (Claimed Amount vs Repair Invoice)
         extracted_invoice_amt = extracted_fields.get('invoice_amount')
-        if extracted_invoice_amt:
+        if extracted_invoice_amt is not None:
             diff = abs(float(extracted_invoice_amt) - claim_amount)
             if diff > 100.0:
                 mismatch_count += 1

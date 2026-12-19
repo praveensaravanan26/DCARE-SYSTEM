@@ -4,6 +4,7 @@ import com.dcare.dto.ReviewRequest;
 import com.dcare.model.ClaimReview;
 import com.dcare.model.User;
 import com.dcare.repository.UserRepository;
+import com.dcare.service.ClaimService;
 import com.dcare.service.ReviewService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -19,10 +20,12 @@ import java.util.UUID;
 public class ReviewController {
 
     private final ReviewService reviewService;
+    private final ClaimService claimService;
     private final UserRepository userRepository;
 
-    public ReviewController(ReviewService reviewService, UserRepository userRepository) {
+    public ReviewController(ReviewService reviewService, ClaimService claimService, UserRepository userRepository) {
         this.reviewService = reviewService;
+        this.claimService = claimService;
         this.userRepository = userRepository;
     }
 
@@ -36,7 +39,10 @@ public class ReviewController {
     }
 
     @GetMapping("/{id}/reviews")
-    public ResponseEntity<List<ClaimReview>> getReviews(@PathVariable UUID id) {
+    public ResponseEntity<List<ClaimReview>> getReviews(@PathVariable UUID id,
+                                                        @AuthenticationPrincipal String email) {
+        User user = userRepository.findByEmail(email).orElseThrow();
+        claimService.getClaimById(id, user);
         return ResponseEntity.ok(reviewService.getReviewsForClaim(id));
     }
 }

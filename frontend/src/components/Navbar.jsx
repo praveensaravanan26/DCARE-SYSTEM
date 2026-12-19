@@ -8,13 +8,13 @@ export const Navbar = () => {
   const getRoleBadge = (role) => {
     switch (role) {
       case 'ROLE_ADMIN':
-        return { label: 'System Admin', bg: 'bg-purple-950/80 text-purple-300 border-purple-850' };
+        return { label: 'System Admin', bg: 'bg-purple-950/80 text-purple-300 border-purple-800' };
       case 'ROLE_CLAIM_OFFICER':
-        return { label: 'Claim Officer', bg: 'bg-blue-950/80 text-blue-300 border-blue-850' };
+        return { label: 'Claim Officer', bg: 'bg-blue-950/80 text-blue-300 border-blue-800' };
       case 'ROLE_FRAUD_INVESTIGATOR':
-        return { label: 'Fraud Investigator', bg: 'bg-orange-950/80 text-orange-300 border-orange-850' };
+        return { label: 'Fraud Investigator', bg: 'bg-orange-950/80 text-orange-300 border-orange-800' };
       default:
-        return { label: 'Policyholder', bg: 'bg-emerald-950/80 text-emerald-300 border-emerald-850' };
+        return { label: 'Policyholder', bg: 'bg-emerald-950/80 text-emerald-300 border-emerald-800' };
     }
   };
 

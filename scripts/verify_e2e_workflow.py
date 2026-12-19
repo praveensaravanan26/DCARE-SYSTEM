@@ -285,6 +285,9 @@ def main():
     assessment4 = risk4["assessment"]
     print(f"  Risk Score: {assessment4['overallRiskScore']}/100 | Risk Level: {assessment4['riskLevel']}")
     print(f"  Evidence items: {len(risk4.get('evidence', []))}")
+    features4 = risk4.get("features", {})
+    assert_true(features4.get("invoiceReuseIndicator", 0) == 1, "Cross-claim invoice reuse detected (INV-2026-891)")
+    assert_true(float(assessment4["overallRiskScore"]) >= 78.0, "Duplicate invoice claim escalated to HIGH/CRITICAL risk")
 
     # -------------------------------------------------------------
     # 6. Analytics & Audit Trail Verification
@@ -294,11 +297,14 @@ def main():
     assert_true(analytics_resp.status_code == 200, "Dashboard analytics endpoint verified")
     analytics = analytics_resp.json()
     print(f"  Total Claims in Database: {analytics.get('totalClaims')}")
-    print(f"  Pending Reviews: {analytics.get('pendingReviewClaims')}")
-    print(f"  Approved Claims: {analytics.get('approvedClaims')}")
-    print(f"  Investigating Claims: {analytics.get('investigatingClaims')}")
-    print(f"  Total Value: ${analytics.get('totalClaimValue', 0):,.2f}")
-    print(f"  Risk Breakdown: {analytics.get('riskLevelCounts')}")
+    print(f"  Pending Claims: {analytics.get('claimsPending')}")
+    print(f"  Processed Claims: {analytics.get('claimsProcessed')}")
+    print(f"  Requiring Review: {analytics.get('claimsRequiringReview')}")
+    print(f"  High Risk Claims: {analytics.get('highRiskClaims')}")
+    print(f"  Total Value: ${float(analytics.get('totalClaimedVolume', 0)):,.2f}")
+    print(f"  Risk Breakdown: {analytics.get('riskLevelDistribution')}")
+    assert_true(analytics.get("totalClaims", 0) >= 4, "Analytics reflects created claims")
+    assert_true(float(analytics.get("totalClaimedVolume", 0)) > 0, "Analytics totalClaimedVolume is positive")
 
     # Audit log verification
     audit_resp = requests.get(f"{BASE_URL}/audit-logs", headers=admin_headers)

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
 import { useNavigate } from 'react-router-dom';
 import { Shield, ArrowRight, FileText, CheckCircle2, AlertCircle, Info, UploadCloud } from 'lucide-react';
@@ -7,7 +7,7 @@ export const ClaimCreatePage = () => {
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
-    policyNumber: 'POL-2026-8841',
+    policyNumber: '',
     claimType: 'ACCIDENT',
     incidentDate: new Date().toISOString().split('T')[0],
     incidentLocation: '',
@@ -18,6 +18,20 @@ export const ClaimCreatePage = () => {
     priority: 'NORMAL',
     description: ''
   });
+
+  useEffect(() => {
+    api.getPolicies()
+      .then((policies) => {
+        if (policies && policies.length > 0) {
+          setFormData((prev) => ({
+            ...prev,
+            policyNumber: prev.policyNumber || policies[0].policyNumber || '',
+            vehicleNumber: prev.vehicleNumber || policies[0].vehicleNumber || ''
+          }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

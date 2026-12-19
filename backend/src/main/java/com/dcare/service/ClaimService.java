@@ -29,6 +29,7 @@ public class ClaimService {
     private final ClaimFeatureRepository claimFeatureRepository;
     private final RiskAssessmentRepository riskAssessmentRepository;
     private final RiskEvidenceRepository riskEvidenceRepository;
+    private final PolicyRepository policyRepository;
     private final AiIntegrationService aiIntegrationService;
     private final AuditService auditService;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -40,6 +41,7 @@ public class ClaimService {
                         ClaimFeatureRepository claimFeatureRepository,
                         RiskAssessmentRepository riskAssessmentRepository,
                         RiskEvidenceRepository riskEvidenceRepository,
+                        PolicyRepository policyRepository,
                         AiIntegrationService aiIntegrationService,
                         AuditService auditService) {
         this.claimRepository = claimRepository;
@@ -49,6 +51,7 @@ public class ClaimService {
         this.claimFeatureRepository = claimFeatureRepository;
         this.riskAssessmentRepository = riskAssessmentRepository;
         this.riskEvidenceRepository = riskEvidenceRepository;
+        this.policyRepository = policyRepository;
         this.aiIntegrationService = aiIntegrationService;
         this.auditService = auditService;
     }
@@ -68,7 +71,10 @@ public class ClaimService {
 
     @Transactional
     public Claim createClaim(ClaimCreateRequest request, User currentUser) {
-        String claimNumber = "CLM-" + System.currentTimeMillis() % 1000000;
+        String claimNumber = "CLM-" + (System.currentTimeMillis() % 1000000);
+        if (claimRepository.findByClaimNumber(claimNumber).isPresent()) {
+            claimNumber = "CLM-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        }
 
         Claim claim = Claim.builder()
                 .claimNumber(claimNumber)
@@ -123,18 +129,32 @@ public class ClaimService {
         List<ClaimDocument> documents = claimDocumentRepository.findByClaimIdOrderByCreatedAtAsc(claimId);
         List<ExtractedField> fields = extractedFieldRepository.findByClaimId(claimId);
 
-        List<Claim> customerPastClaims = claimRepository.findByCustomerIdOrderByCreatedAtDesc(claim.getCustomerId());
-        long pastClaimCount = customerPastClaims.stream().filter(c -> !c.getId().equals(claimId)).count();
+        List<Claim> customerPastClaims = claimRepository.findByCustomerIdOrderByCreatedAtDesc(claim.getCustomerId())
+                .stream().filter(c -> !c.getId().equals(claimId)).toList();
+        long pastClaimCount = customerPastClaims.size();
 
-        LocalDate ninetyDaysAgo = LocalDate.now().minusDays(90);
+        LocalDate refDate = claim.getIncidentDate() != null ? claim.getIncidentDate() : LocalDate.now();
+        LocalDate ninetyDaysBeforeRef = refDate.minusDays(90);
         long frequency90d = customerPastClaims.stream()
-                .filter(c -> !c.getId().equals(claimId) && c.getIncidentDate() != null && c.getIncidentDate().isAfter(ninetyDaysAgo))
+                .filter(c -> c.getIncidentDate() != null
+                        && !c.getIncidentDate().isBefore(ninetyDaysBeforeRef)
+                        && !c.getIncidentDate().isAfter(refDate.plusDays(90)))
                 .count();
+
+        long daysSincePrevClaim = 365;
+        if (pastClaimCount > 0) {
+            OptionalLong minDiff = customerPastClaims.stream()
+                    .filter(c -> c.getIncidentDate() != null)
+                    .mapToLong(c -> Math.abs(ChronoUnit.DAYS.between(c.getIncidentDate(), refDate)))
+                    .min();
+            if (minDiff.isPresent()) {
+                daysSincePrevClaim = minDiff.getAsLong();
+            }
+        }
 
         BigDecimal historicalAvgAmount = BigDecimal.valueOf(25000);
         if (pastClaimCount > 0) {
             BigDecimal totalPastAmount = customerPastClaims.stream()
-                    .filter(c -> !c.getId().equals(claimId))
                     .map(Claim::getClaimedAmount)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             historicalAvgAmount = totalPastAmount.divide(BigDecimal.valueOf(pastClaimCount), 2, RoundingMode.HALF_UP);
@@ -144,20 +164,39 @@ public class ClaimService {
         BigDecimal zscore = amountDeviation.divide(BigDecimal.valueOf(15000), 2, RoundingMode.HALF_UP);
 
         long garageRepeatCount = customerPastClaims.stream()
-                .filter(c -> !c.getId().equals(claimId) && claim.getGarageName() != null && claim.getGarageName().equalsIgnoreCase(c.getGarageName()))
+                .filter(c -> claim.getGarageName() != null && !claim.getGarageName().isBlank()
+                        && claim.getGarageName().equalsIgnoreCase(c.getGarageName()))
                 .count();
+
+        int policyAgeDays = 420;
+        Optional<Policy> policyOpt = policyRepository.findByPolicyNumber(claim.getPolicyNumber());
+        if (policyOpt.isPresent() && policyOpt.get().getStartDate() != null) {
+            policyAgeDays = (int) Math.max(1, ChronoUnit.DAYS.between(policyOpt.get().getStartDate(), refDate));
+        }
 
         Map<String, Object> payload = new HashMap<>();
         payload.put("claim_id", claim.getId().toString());
         payload.put("claim_number", claim.getClaimNumber());
         payload.put("policy_number", claim.getPolicyNumber());
         payload.put("vehicle_number", claim.getVehicleNumber());
-        payload.put("incident_date", claim.getIncidentDate().toString());
+        payload.put("incident_date", refDate.toString());
         payload.put("claimed_amount", claim.getClaimedAmount().doubleValue());
         payload.put("garage_name", claim.getGarageName() != null ? claim.getGarageName() : "");
         payload.put("invoice_number", claim.getInvoiceNumber() != null ? claim.getInvoiceNumber() : "");
 
+        Map<UUID, Map<String, String>> perDocFields = new HashMap<>();
+        for (ExtractedField f : fields) {
+            if (f.getDocumentId() != null) {
+                perDocFields.computeIfAbsent(f.getDocumentId(), k -> new HashMap<>())
+                        .put(f.getFieldName(), f.getNormalizedValue());
+            }
+        }
+
         List<Map<String, Object>> docsList = new ArrayList<>();
+        Set<String> candidateInvoices = new HashSet<>();
+        if (claim.getInvoiceNumber() != null && !claim.getInvoiceNumber().isBlank()) {
+            candidateInvoices.add(claim.getInvoiceNumber().trim());
+        }
         for (ClaimDocument doc : documents) {
             Map<String, Object> docMap = new HashMap<>();
             docMap.put("document_id", doc.getId().toString());
@@ -165,25 +204,58 @@ public class ClaimService {
             docMap.put("file_path", doc.getFilePath());
             docMap.put("file_hash", doc.getFileHashSha256());
             docMap.put("raw_text", doc.getOcrRawText() != null ? doc.getOcrRawText() : "");
+            Map<String, String> docExtracted = perDocFields.getOrDefault(doc.getId(), Collections.emptyMap());
+            docMap.put("extracted_fields", docExtracted);
+            if (docExtracted.containsKey("invoice_number") && !docExtracted.get("invoice_number").isBlank()) {
+                candidateInvoices.add(docExtracted.get("invoice_number").trim());
+            }
+
+            // Cross-claim cryptographic file hash duplicate detection
+            Optional<ClaimDocument> dupOtherClaim = claimDocumentRepository
+                    .findFirstByFileHashSha256AndClaimIdNot(doc.getFileHashSha256(), claimId);
+            if (dupOtherClaim.isPresent()) {
+                docMap.put("cross_claim_duplicate", true);
+                docMap.put("duplicate_claim_id", dupOtherClaim.get().getClaimId().toString());
+            }
             docsList.add(docMap);
         }
         payload.put("documents", docsList);
 
+        // Prioritize MANUAL_CORRECTION fields over OCR fields for flat summary map
         Map<String, String> extractedMap = new HashMap<>();
-        for (ExtractedField f : fields) {
-            extractedMap.put(f.getFieldName(), f.getNormalizedValue());
-        }
+        fields.stream()
+                .sorted(Comparator.comparingInt(f -> f.getProvenance() == ProvenanceType.MANUAL_CORRECTION ? 1 : 0))
+                .forEach(f -> {
+                    if (f.getNormalizedValue() != null && !f.getNormalizedValue().isBlank()) {
+                        extractedMap.put(f.getFieldName(), f.getNormalizedValue());
+                    }
+                });
         payload.put("extracted_fields", extractedMap);
+
+        // Cross-claim invoice reuse detection
+        List<Map<String, String>> reusedInvoices = new ArrayList<>();
+        for (String inv : candidateInvoices) {
+            Optional<Claim> priorClaimOpt = claimRepository.findFirstByInvoiceNumberIgnoreCaseAndIdNot(inv, claimId);
+            if (priorClaimOpt.isPresent()) {
+                reusedInvoices.add(Map.of(
+                        "invoice_number", inv,
+                        "other_claim_number", priorClaimOpt.get().getClaimNumber(),
+                        "other_claim_id", priorClaimOpt.get().getId().toString()
+                ));
+            }
+        }
+        payload.put("reused_invoices", reusedInvoices);
 
         Map<String, Object> historyMap = new HashMap<>();
         historyMap.put("previous_claim_count", pastClaimCount);
         historyMap.put("claim_frequency_90d", frequency90d);
+        historyMap.put("days_since_previous_claim", daysSincePrevClaim);
         historyMap.put("historical_avg_amount", historicalAvgAmount.doubleValue());
         historyMap.put("amount_deviation", amountDeviation.doubleValue());
         historyMap.put("claim_amount_zscore", zscore.doubleValue());
         historyMap.put("garage_repeat_count", garageRepeatCount);
-        historyMap.put("policy_age_days", 420);
-        historyMap.put("incident_to_claim_delay_days", Math.max(1, ChronoUnit.DAYS.between(claim.getIncidentDate(), LocalDate.now())));
+        historyMap.put("policy_age_days", policyAgeDays);
+        historyMap.put("incident_to_claim_delay_days", Math.max(1, ChronoUnit.DAYS.between(refDate, LocalDate.now())));
         payload.put("historical_features", historyMap);
 
         Map<String, Object> aiResult = aiIntegrationService.performFullAssessment(payload);
@@ -223,6 +295,9 @@ public class ClaimService {
                 .orElse(ClaimFeature.builder().claimId(claimId).build());
         feature.setPreviousClaimCount((int) pastClaimCount);
         feature.setClaimFrequency90d((int) frequency90d);
+        feature.setDaysSincePreviousClaim((int) daysSincePrevClaim);
+        feature.setPolicyAgeDays(policyAgeDays);
+        feature.setIncidentToClaimDelayDays((int) Math.max(1, ChronoUnit.DAYS.between(refDate, LocalDate.now())));
         feature.setClaimAmountZscore(zscore);
         feature.setAmountDeviation(amountDeviation);
         feature.setGarageRepeatCount((int) garageRepeatCount);

@@ -79,7 +79,7 @@ export const ClaimDocumentsPage = () => {
     setCorrecting(true);
 
     try {
-      await api.correctField(id, editingField.fieldName, correctedValue);
+      await api.correctField(id, editingField.fieldName, correctedValue, '', editingField.id);
       setEditingField(null);
       setCorrectedValue('');
       await loadAll();
@@ -193,12 +193,13 @@ export const ClaimDocumentsPage = () => {
                 <th>Size</th>
                 <th>OCR Status</th>
                 <th>Uploaded At</th>
+                <th>File</th>
               </tr>
             </thead>
             <tbody>
               {documents.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center text-slate-500 py-8">
+                  <td colSpan={7} className="text-center text-slate-500 py-8">
                     No documents uploaded yet. Upload claim form, police FIR, or invoice above.
                   </td>
                 </tr>
@@ -225,6 +226,18 @@ export const ClaimDocumentsPage = () => {
                     </td>
                     <td className="text-xs text-slate-400">
                       {new Date(d.createdAt).toLocaleDateString()}
+                    </td>
+                    <td>
+                      <a
+                        href={api.getDocumentDownloadUrl(d.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs transition"
+                        title="Open document"
+                      >
+                        <ExternalLink size={12} />
+                        <span>View</span>
+                      </a>
                     </td>
                   </tr>
                 ))
@@ -254,6 +267,7 @@ export const ClaimDocumentsPage = () => {
           <table className="dcare-table">
             <thead>
               <tr>
+                <th>Source Doc</th>
                 <th>Field Name</th>
                 <th>Normalized Value</th>
                 <th>Confidence</th>
@@ -265,13 +279,18 @@ export const ClaimDocumentsPage = () => {
             <tbody>
               {extractedFields.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center text-slate-500 py-8">
+                  <td colSpan={7} className="text-center text-slate-500 py-8">
                     No fields extracted yet. Upload files to extract structured entities.
                   </td>
                 </tr>
               ) : (
-                extractedFields.map((f) => (
+                extractedFields.map((f) => {
+                  const sourceDoc = documents.find((d) => d.id === f.documentId);
+                  return (
                   <tr key={f.id}>
+                    <td className="text-xs font-mono text-slate-400">
+                      {sourceDoc?.documentType || 'CLAIM'}
+                    </td>
                     <td className="font-semibold text-slate-200">
                       {f.fieldName}
                     </td>
@@ -307,7 +326,8 @@ export const ClaimDocumentsPage = () => {
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
