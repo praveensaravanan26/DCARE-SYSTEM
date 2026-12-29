@@ -1,6 +1,7 @@
 package com.dcare.controller;
 
 import com.dcare.model.Policy;
+import com.dcare.model.Role;
 import com.dcare.model.User;
 import com.dcare.repository.PolicyRepository;
 import com.dcare.repository.UserRepository;
@@ -26,12 +27,9 @@ public class PolicyController {
 
     @GetMapping
     public ResponseEntity<List<Policy>> getPolicies(@AuthenticationPrincipal String email) {
-        User user = userRepository.findByEmail(email).orElse(null);
-        if (user != null && "ROLE_CUSTOMER".equals(user.getRole().name())) {
-            List<Policy> customerPolicies = policyRepository.findByCustomerId(user.getId());
-            if (!customerPolicies.isEmpty()) {
-                return ResponseEntity.ok(customerPolicies);
-            }
+        User user = userRepository.findByEmail(email).orElseThrow();
+        if (user.getRole() == Role.ROLE_CUSTOMER) {
+            return ResponseEntity.ok(policyRepository.findByCustomerId(user.getId()));
         }
         return ResponseEntity.ok(policyRepository.findAll());
     }

@@ -30,7 +30,10 @@ public class DocumentController {
     private final ClaimDocumentRepository claimDocumentRepository;
     private final UserRepository userRepository;
 
-    public DocumentController(DocumentService documentService, ClaimService claimService, ClaimDocumentRepository claimDocumentRepository, UserRepository userRepository) {
+    public DocumentController(DocumentService documentService,
+                              ClaimService claimService,
+                              ClaimDocumentRepository claimDocumentRepository,
+                              UserRepository userRepository) {
         this.documentService = documentService;
         this.claimService = claimService;
         this.claimDocumentRepository = claimDocumentRepository;
@@ -38,7 +41,7 @@ public class DocumentController {
     }
 
     private User getUser(String email) {
-        return userRepository.findByEmail(email).orElse(null);
+        return userRepository.findByEmail(email).orElseThrow();
     }
 
     @PostMapping("/claims/{id}/documents")
@@ -47,9 +50,7 @@ public class DocumentController {
                                                         @RequestParam("file") MultipartFile file,
                                                         @AuthenticationPrincipal String email) {
         User user = getUser(email);
-        if (user != null) {
-            claimService.getClaimById(id, user);
-        }
+        claimService.getClaimById(id, user);
         return ResponseEntity.ok(documentService.uploadDocument(id, documentType, file, user));
     }
 
@@ -57,9 +58,7 @@ public class DocumentController {
     public ResponseEntity<List<ClaimDocument>> getDocumentsForClaim(@PathVariable UUID id,
                                                                     @AuthenticationPrincipal String email) {
         User user = getUser(email);
-        if (user != null) {
-            claimService.getClaimById(id, user);
-        }
+        claimService.getClaimById(id, user);
         return ResponseEntity.ok(documentService.getDocumentsForClaim(id));
     }
 
@@ -67,22 +66,29 @@ public class DocumentController {
     public ResponseEntity<?> getExtractedFields(@PathVariable UUID id,
                                                 @AuthenticationPrincipal String email) {
         User user = getUser(email);
-        if (user != null) {
-            claimService.getClaimById(id, user);
-        }
+        claimService.getClaimById(id, user);
         return ResponseEntity.ok(documentService.getExtractedFieldsForClaim(id));
     }
 
     @PostMapping("/documents/{id}/process")
     public ResponseEntity<ClaimDocument> processDocument(@PathVariable UUID id,
                                                          @AuthenticationPrincipal String email) {
-        return ResponseEntity.ok(documentService.processDocument(id, getUser(email)));
+        User user = getUser(email);
+        ClaimDocument doc = claimDocumentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Document not found with ID: " + id));
+        claimService.getClaimById(doc.getClaimId(), user);
+        return ResponseEntity.ok(documentService.processDocument(id, user));
     }
 
     @GetMapping("/documents/download/{id}")
-    public ResponseEntity<Resource> downloadDocument(@PathVariable UUID id) {
+    public ResponseEntity<Resource> downloadDocument(@PathVariable UUID id,
+                                                     @AuthenticationPrincipal String email) {
+        User user = getUser(email);
         ClaimDocument doc = claimDocumentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Document not found with ID: " + id));
+        // Enforce tenant/ownership check: customers can only download files from their own claims
+        claimService.getClaimById(doc.getClaimId(), user);
+
         File file = new File(doc.getFilePath());
         if (!file.exists()) {
             return ResponseEntity.notFound().build();

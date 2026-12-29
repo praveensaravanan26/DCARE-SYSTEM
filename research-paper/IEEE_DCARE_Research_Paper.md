@@ -9,7 +9,7 @@
 ### **Abstract**
 Motor insurance claim management represents a multi-billion dollar operational challenge characterized by high claims volumes, protracted manual document verification cycles, and escalating financial losses due to sophisticated fraudulent submissions. Conventional automated claims processing architectures suffer from three foundational vulnerabilities: (1) an inability to autonomously reconcile cross-document inconsistencies across diverse semi-structured artifacts (claim notices, repair invoices, and police accident reports); (2) vulnerability to multi-variate fraud signatures that evade traditional rule-based filters; and (3) reliance on opaque black-box machine learning classifiers that lack interpretability, violating modern regulatory transparency standards. 
 
-To overcome these challenges, this paper presents **DCARE** (*Document-Centric Automated Risk Evaluation*), an enterprise-grade, end-to-end claims intelligence and decision-support platform. DCARE combines a multi-tier optical character recognition (OCR) and layout-aware document extraction pipeline, an automated cross-document consistency verification engine, a hybrid predictive framework integrating supervised Gradient Boosting (XGBoost, Random Forest) with unsupervised anomaly detection (Isolation Forest), and localized feature attribution using TreeSHAP (*SHapley Additive exPlanations*). Evaluated on a controlled benchmark dataset of 6,000 synthetic motor insurance claims and high-fidelity synthetic documentation, DCARE achieves **94.2% classification accuracy**, **0.968 ROC-AUC**, and **0.906 F1-score**, while reducing straight-through processing (STP) triage latency by over **78%**. Furthermore, DCARE provides granular, auditable explanations for human claims adjusters, ensuring strict compliance with regulatory explainability mandates.
+To overcome these challenges, this paper presents **DCARE** (*Document-Centric Automated Risk Evaluation*), an enterprise-grade, end-to-end claims intelligence and decision-support platform. DCARE combines a dual-tier optical character recognition (OCR) and structured document extraction pipeline, an automated per-document and cross-document consistency verification engine, a hybrid predictive framework integrating a supervised tree ensemble (70% XGBoost + 30% Random Forest) with unsupervised anomaly detection (Isolation Forest), and localized feature attribution using TreeSHAP (*SHapley Additive exPlanations*). Evaluated via 5-fold Stratified Cross-Validation and a held-out test set on a controlled synthetic benchmark dataset of 6,000 motor insurance claims with overlapping class distributions and 2.5% label noise, DCARE's XGBoost discriminator achieves **95.83% accuracy**, **0.9481 test ROC-AUC** (**0.9530 5-fold CV AUC**), and **0.9012 F1-score**, complemented by Random Forest (**96.00% accuracy**, **0.9055 F1-score**) and Isolation Forest (**0.8837 anomaly ROC-AUC**). Furthermore, DCARE provides granular, auditable explanations for human claims adjusters, supporting regulatory transparency mandates.
 
 **Index Terms**—Insurance Fraud Detection, Document Intelligence, Optical Character Recognition, Explainable AI (XAI), TreeSHAP, Gradient Boosting, Anomaly Detection, Decision Support Systems.
 
@@ -49,9 +49,9 @@ DCARE is architected as an enterprise-grade, loosely coupled multi-tier ecosyste
                       v                                       v
 +-------------------------------------+   +-----------------------------------------+
 |     DATABASE & CACHE LAYER          |   |       AI & OCR MICROSERVICE (PORT 8000) |
-| PostgreSQL 16 (Port 5432)           |   | Python 3.11 + FastAPI + Uvicorn         |
-| 11 Tables, 10 FKs, B-Tree Indexes   |   | • pdfplumber & Tesseract OCR Pipeline   |
-| Redis 8 (Port 6379) Token & Cache   |   | • Cross-Document Consistency Engine     |
+| PostgreSQL 16 (Port 5432)           |   | Python 3.11+ + FastAPI + Uvicorn        |
+| 12 Tables, 10 B-Tree Indexes        |   | • pdfplumber & Tesseract OCR Pipeline   |
+| Redis 7/8 (Port 6379) Cache & JWT   |   | • Per-Doc & Cross-Doc Consistency Engine|
 | Disk Storage (/uploaded-documents)  |   | • XGBoost + Random Forest + IsoForest   |
 +-------------------------------------+   | • TreeSHAP Local Explainer Engine       |
                                           +-----------------------------------------+
@@ -64,7 +64,7 @@ The document intelligence subsystem ingests heterogeneous claim documentation (P
 
 ### A. Ingestion and Dual-Engine Text Extraction
 - **Native Vector PDF Ingestion:** Utilizes `pdfplumber` to extract vector text streams, bounding boxes, and tabular structures directly from digitally generated PDFs. This yields zero-loss textual extraction with sub-10ms latency.
-- **Raster and Image Fallback:** For scanned physical documents or photos of incident scenes, DCARE automatically routes pages to an image preprocessing pipeline (bilateral noise filtering, adaptive thresholding, skew correction) followed by Tesseract 5 LSTM optical character recognition.
+- **Raster and Image Fallback:** For scanned physical documents or raster images, DCARE routes pages through a Pillow image preprocessing pipeline (grayscale conversion, 3×3 median denoising, and autocontrast normalization) followed by Tesseract LSTM optical character recognition.
 
 ### B. Structural Document Classification
 Extracted text is classified into canonical insurance document types $D \in \{\mathcal{P}_{\text{policy}}, \mathcal{C}_{\text{claim\_form}}, \mathcal{A}_{\text{accident\_report}}, \mathcal{R}_{\text{repair\_invoice}}, \mathcal{E}_{\text{repair\_estimate}}, \mathcal{L}_{\text{driving\_license}}, \mathcal{V}_{\text{vehicle\_rc}}\}$ via lexical pattern matching and semantic token distribution analysis.
@@ -92,7 +92,7 @@ DCARE computes a multi-faceted risk score $S_{\text{risk}} \in [0, 100]$ synthes
 $$S_{\text{risk}} = 0.35 \cdot S_{\text{supervised}} + 0.15 \cdot S_{\text{anomaly}} + 0.25 \cdot S_{\text{mismatch}} + 0.15 \cdot S_{\text{duplicate}} + 0.10 \cdot S_{\text{historical}}$$
 
 Where:
-- $S_{\text{supervised}} = 100 \cdot P_{\text{XGBoost}}(y = 1 \mid \mathbf{x})$
+- $S_{\text{supervised}} = 100 \cdot \left(0.70 \cdot P_{\text{XGBoost}}(y = 1 \mid \mathbf{x}) + 0.30 \cdot P_{\text{RF}}(y = 1 \mid \mathbf{x})\right)$
 - $S_{\text{anomaly}} = \text{clamp}(120 \cdot (0.25 - \text{score}_{\text{IsoForest}}(\mathbf{x})), 0, 100)$
 - $S_{\text{mismatch}} = \min(100, 22.0 \cdot N_{\text{mismatches}})$
 - $S_{\text{duplicate}} = 90.0$ if hash collision, else $75.0$ if invoice reuse, else $0.0$
@@ -120,17 +120,18 @@ For every claim evaluated, DCARE generates:
 ## VII. EXPERIMENTAL EVALUATION & RESULTS
 
 ### A. Experimental Setup
-Models were trained and evaluated on a controlled synthetic benchmark dataset of **6,000 motor insurance claims** partitioned into an 80% training set (4,800 claims) and a 20% held-out test set (1,200 claims).
+Models were trained and evaluated on a controlled synthetic benchmark dataset of **6,000 motor insurance claims** with overlapping class distributions, severe legitimate claim edge cases, and 2.5% adjudication label noise, partitioned into an 80% stratified training set (4,800 claims, evaluated with 5-fold Stratified Cross-Validation) and a 20% held-out test set (1,200 claims).
 
 ### B. Quantitative Predictive Performance
-TABLE I summarizes model performance across standard classification metrics:
+TABLE I summarizes verified model performance recorded in `models/model_metrics.json`:
 
-| Model Architecture | Accuracy | Precision | Recall | F1-Score | ROC-AUC |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| Logistic Regression (Baseline) | 81.4% | 74.2% | 71.0% | 0.725 | 0.832 |
-| Support Vector Machine (RBF) | 86.8% | 80.5% | 79.2% | 0.798 | 0.884 |
-| Random Forest Classifier | 93.1% | 89.4% | 88.0% | 0.887 | 0.954 |
-| **DCARE XGBoost Classifier (Proposed)** | **94.2%** | **91.5%** | **89.7%** | **0.906** | **0.968** |
+| Model Architecture | Accuracy | Precision | Recall | F1-Score | Test ROC-AUC | 5-Fold CV AUC |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Logistic Regression (Baseline) | 94.25% | 85.28% | 88.28% | 0.8676 | 0.9457 | 0.9494 |
+| Support Vector Machine (RBF) | 95.42% | 90.69% | 87.50% | 0.8907 | 0.9476 | 0.9523 |
+| **Random Forest Classifier (30% Ensemble)** | **96.00%** | **91.27%** | **89.84%** | **0.9055** | **0.9471** | **0.9532** |
+| **DCARE XGBoost Classifier (70% Primary)** | **95.83%** | **91.20%** | **89.06%** | **0.9012** | **0.9481** | **0.9530** |
+| Isolation Forest (Unsupervised Anomaly) | 86.33% | 67.97% | 67.97% | 0.6797 | 0.8837 | — |
 
 ### C. End-to-End System Scenario Validation
 The complete integrated platform was verified across four benchmark operational scenarios:
@@ -150,7 +151,7 @@ DCARE enforces enterprise-grade security and regulatory adherence:
 ---
 
 ## IX. CONCLUSION & FUTURE WORK
-This paper presented **DCARE**, an end-to-end, explainable insurance claim processing and fraud detection system combining document intelligence, cross-document consistency verification, hybrid machine learning, and TreeSHAP explainability. Empirical evaluations demonstrate 94.2% classification accuracy and 0.968 ROC-AUC while reducing claim triage latency by 78%. 
+This paper presented **DCARE**, an end-to-end, explainable insurance claim processing and fraud detection system combining document intelligence, per-document and cross-document consistency verification, hybrid machine learning (XGBoost + Random Forest + Isolation Forest), and TreeSHAP explainability. Empirical evaluations on the 6,000-claim controlled benchmark demonstrate **95.83% XGBoost accuracy** (**0.9481 test ROC-AUC**, **0.9530 5-fold CV AUC**), **96.00% Random Forest accuracy**, and **0.8837 Isolation Forest anomaly ROC-AUC**, paired with verifiable, human-in-the-loop audit explanations. 
 
 Future work includes extending the vision pipeline to perform automated vehicular exterior damage severity segmentation using deep convolutional and vision transformer architectures (YOLOv8/SAM), as well as integrating federated learning protocols for cross-insurer fraud ring detection.
 

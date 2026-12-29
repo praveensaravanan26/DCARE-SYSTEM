@@ -9,6 +9,7 @@ import com.dcare.service.ClaimService;
 import com.dcare.service.DocumentService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,7 +37,7 @@ public class ClaimController {
 
     @PostMapping
     public ResponseEntity<Claim> createClaim(@Valid @RequestBody ClaimCreateRequest request,
-                                            @AuthenticationPrincipal String email) {
+                                             @AuthenticationPrincipal String email) {
         return ResponseEntity.ok(claimService.createClaim(request, getUser(email)));
     }
 
@@ -47,11 +48,12 @@ public class ClaimController {
 
     @GetMapping("/{id}")
     public ResponseEntity<Claim> getClaimById(@PathVariable UUID id,
-                                             @AuthenticationPrincipal String email) {
+                                              @AuthenticationPrincipal String email) {
         return ResponseEntity.ok(claimService.getClaimById(id, getUser(email)));
     }
 
     @PostMapping("/{id}/evaluate")
+    @PreAuthorize("hasAnyAuthority('ROLE_CLAIM_OFFICER', 'ROLE_FRAUD_INVESTIGATOR', 'ROLE_ADMIN')")
     public ResponseEntity<Map<String, Object>> evaluateClaimRisk(@PathVariable UUID id,
                                                                  @AuthenticationPrincipal String email) {
         User user = getUser(email);
@@ -67,11 +69,13 @@ public class ClaimController {
     }
 
     @PostMapping("/{id}/fields/correct")
+    @PreAuthorize("hasAnyAuthority('ROLE_CLAIM_OFFICER', 'ROLE_FRAUD_INVESTIGATOR', 'ROLE_ADMIN')")
     public ResponseEntity<?> correctField(@PathVariable UUID id,
                                           @Valid @RequestBody FieldCorrectionRequest request,
                                           @AuthenticationPrincipal String email) {
         User user = getUser(email);
         claimService.getClaimById(id, user);
-        return ResponseEntity.ok(documentService.correctExtractedField(id, request.getFieldId(), request.getFieldName(), request.getCorrectedValue(), user));
+        return ResponseEntity.ok(documentService.correctExtractedField(
+                id, request.getFieldId(), request.getFieldName(), request.getCorrectedValue(), user));
     }
 }

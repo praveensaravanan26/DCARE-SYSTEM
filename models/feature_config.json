@@ -13,5 +13,6 @@
     "invoice_reuse_indicator",
     "policy_age_days",
     "incident_to_claim_delay_days"
-  ]
+  ],
+  "zscore_denominator": 15000.0
 }

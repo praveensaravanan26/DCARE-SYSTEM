@@ -6,9 +6,11 @@ import com.dcare.dto.RegisterRequest;
 import com.dcare.model.User;
 import com.dcare.repository.UserRepository;
 import com.dcare.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -33,6 +35,14 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
         return ResponseEntity.ok(authService.register(request));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(HttpServletRequest request, @AuthenticationPrincipal String email) {
+        String bearer = request.getHeader("Authorization");
+        String token = (StringUtils.hasText(bearer) && bearer.startsWith("Bearer ")) ? bearer.substring(7) : null;
+        authService.logout(token, email);
+        return ResponseEntity.ok(Map.of("message", "Session revoked and logged out successfully."));
     }
 
     @GetMapping("/me")

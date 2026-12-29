@@ -1,15 +1,35 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
 import { useNavigate } from 'react-router-dom';
-import { Shield, ArrowRight, FileText, CheckCircle2, AlertCircle, Info, UploadCloud } from 'lucide-react';
+import { useToast } from '../context/ToastContext';
+import { DateInput } from '../components/DateInput';
+import { CustomSelect } from '../components/CustomSelect';
+import { todayIstIso } from '../utils/dateFormat';
+import { ArrowRight, AlertCircle } from 'lucide-react';
+
+const CLAIM_TYPE_OPTIONS = [
+  { value: 'ACCIDENT', label: 'Road Accident / Collision' },
+  { value: 'THEFT', label: 'Theft' },
+  { value: 'THIRD_PARTY', label: 'Third Party Liability' },
+  { value: 'WINDSHIELD', label: 'Windshield / Glass' },
+  { value: 'NATURAL_DISASTER', label: 'Flood / Fire / Disaster' }
+];
+
+const PRIORITY_OPTIONS = [
+  { value: 'LOW', label: 'Low', dot: '#16A34A' },
+  { value: 'NORMAL', label: 'Normal', dot: '#2563EB' },
+  { value: 'HIGH', label: 'High', dot: '#EA580C' },
+  { value: 'URGENT', label: 'Urgent', dot: '#E11D48' }
+];
 
 export const ClaimCreatePage = () => {
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [formData, setFormData] = useState({
     policyNumber: '',
     claimType: 'ACCIDENT',
-    incidentDate: new Date().toISOString().split('T')[0],
+    incidentDate: todayIstIso(),
     incidentLocation: '',
     claimedAmount: '',
     vehicleNumber: '',
@@ -39,68 +59,53 @@ export const ClaimCreatePage = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-
-    if (!formData.policyNumber || !formData.vehicleNumber || !formData.claimedAmount || !formData.incidentLocation) {
-      setError('Please fill in all mandatory fields marked with an asterisk (*).');
+    if (!formData.policyNumber || !formData.vehicleNumber || !formData.claimedAmount || !formData.incidentLocation || !formData.incidentDate) {
+      setError('Please complete all required fields.');
       return;
     }
 
     setLoading(true);
-
     try {
-      const payload = {
+      const created = await api.createClaim({
         ...formData,
         claimedAmount: parseFloat(formData.claimedAmount)
-      };
-      const created = await api.createClaim(payload);
+      });
+      toast.success(`Claim ${created.claimNumber} created. Now upload supporting documents.`);
       navigate(`/claims/${created.id}/documents`);
     } catch (err) {
-      setError(err.message || 'Failed to register claim.');
+      const msg = err.message || 'Could not create claim.';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="page-wrapper space-y-6 max-w-4xl">
-      {/* Header */}
-      <div className="pb-4 border-b border-slate-800">
-        <h1 className="text-2xl font-bold text-white tracking-tight font-heading flex items-center gap-2">
-          <FileText size={24} className="text-blue-400" />
-          File New Insurance Claim
-        </h1>
-        <p className="text-xs text-slate-400 mt-1">
-          Initiate claim registration. After registration, supporting repair invoices, FIRs, and damage estimates will be ingested for automated AI OCR cross-validation.
-        </p>
-      </div>
-
-      {/* Information Banner */}
-      <div className="p-4 rounded-xl bg-blue-950/30 border border-blue-800/40 text-xs text-blue-200 flex items-start gap-3">
-        <Info size={18} className="text-blue-400 shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <div className="font-bold text-blue-300">Claim Ingestion & Document Verification Process:</div>
-          <div className="text-slate-300 leading-relaxed text-[11px]">
-            Step 1: Enter basic incident details below &bull; Step 2: Ingest PDF / Image documents (Repair Invoices, Police FIR, Damage Photos) &bull; Step 3: DCARE AI performs automated OCR, cross-field entity consistency check, and fraud risk score evaluation.
-          </div>
+    <div className="page-wrapper max-w-3xl">
+      <header className="yrp-header">
+        <div>
+          <h1 className="yrp-header__title">New Claim</h1>
+          <p className="yrp-header__sub">Step 1 of 3 — Enter incident details, then upload repair invoices and reports.</p>
         </div>
-      </div>
+      </header>
 
       {error && (
-        <div className="p-3.5 rounded-xl bg-red-950/50 border border-red-800/50 text-red-200 text-xs font-medium flex items-center gap-2">
-          <AlertCircle size={16} className="text-red-400 shrink-0" />
+        <div className="px-4 py-3 rounded-xl border text-[13px] flex items-center gap-2"
+             style={{ backgroundColor: 'var(--danger-soft)', borderColor: 'var(--danger-text)', color: 'var(--danger-text)' }}>
+          <AlertCircle size={15} className="shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* Claim Form */}
-      <form onSubmit={handleSubmit} className="dcare-card p-6 space-y-5">
-        <div className="text-sm font-bold text-white border-b border-slate-800/80 pb-2">
-          1. Policy & Incident Information
+      <form onSubmit={handleSubmit} className="dcare-card space-y-5">
+        <div className="text-[13.5px] font-semibold pb-2 border-b" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>
+          Policy &amp; Incident
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
               Policy Number *
             </label>
             <input
@@ -108,74 +113,61 @@ export const ClaimCreatePage = () => {
               required
               value={formData.policyNumber}
               onChange={(e) => setFormData({ ...formData, policyNumber: e.target.value })}
-              placeholder="e.g. POL-2026-8841"
+              placeholder="POL-99281"
               className="dcare-input font-mono"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Vehicle Registration Number *
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Vehicle Number *
             </label>
             <input
               type="text"
               required
               value={formData.vehicleNumber}
               onChange={(e) => setFormData({ ...formData, vehicleNumber: e.target.value })}
-              placeholder="e.g. MH-02-CB-4091"
+              placeholder="MH-02-CB-4091"
               className="dcare-input font-mono"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
               Claim Type *
             </label>
-            <select
+            <CustomSelect
               value={formData.claimType}
-              onChange={(e) => setFormData({ ...formData, claimType: e.target.value })}
-              className="dcare-select"
-            >
-              <option value="ACCIDENT">Collision / Road Accident</option>
-              <option value="THEFT">Theft / Partial Component Theft</option>
-              <option value="THIRD_PARTY">Third Party Property / Liability</option>
-              <option value="WINDSHIELD">Windshield / Glass Damage</option>
-              <option value="NATURAL_DISASTER">Natural Calamity / Flood / Fire</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Claim Priority
-            </label>
-            <select
-              value={formData.priority}
-              onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-              className="dcare-select"
-            >
-              <option value="LOW">Low (Standard Triage)</option>
-              <option value="NORMAL">Normal</option>
-              <option value="HIGH">High Priority</option>
-              <option value="URGENT">Urgent (Expedited Review)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Incident Date *
-            </label>
-            <input
-              type="date"
-              required
-              value={formData.incidentDate}
-              onChange={(e) => setFormData({ ...formData, incidentDate: e.target.value })}
-              className="dcare-input font-mono"
+              onChange={(val) => setFormData({ ...formData, claimType: val })}
+              options={CLAIM_TYPE_OPTIONS}
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Claimed Amount ($ USD) *
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Priority
+            </label>
+            <CustomSelect
+              value={formData.priority}
+              onChange={(val) => setFormData({ ...formData, priority: val })}
+              options={PRIORITY_OPTIONS}
+            />
+          </div>
+
+          <div>
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Incident Date (DD-MM-YYYY) *
+            </label>
+            <DateInput
+              required
+              value={formData.incidentDate}
+              onChange={(iso) => setFormData({ ...formData, incidentDate: iso })}
+            />
+          </div>
+
+          <div>
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Claimed Amount (₹) *
             </label>
             <input
               type="number"
@@ -184,13 +176,13 @@ export const ClaimCreatePage = () => {
               required
               value={formData.claimedAmount}
               onChange={(e) => setFormData({ ...formData, claimedAmount: e.target.value })}
-              placeholder="e.g. 18500.00"
-              className="dcare-input font-mono"
+              placeholder="18500.00"
+              className="dcare-input tabular-nums text-right"
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
               Incident Location *
             </label>
             <input
@@ -198,78 +190,65 @@ export const ClaimCreatePage = () => {
               required
               value={formData.incidentLocation}
               onChange={(e) => setFormData({ ...formData, incidentLocation: e.target.value })}
-              placeholder="e.g. Outer Ring Road, Mumbai, Maharashtra"
+              placeholder="Outer Ring Road, Mumbai"
               className="dcare-input"
             />
           </div>
         </div>
 
-        <div className="text-sm font-bold text-white border-b border-slate-800/80 pb-2 pt-3">
-          2. Repair & Supporting Reference (Optional)
+        <div className="text-[13.5px] font-semibold pb-2 pt-2 border-b" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>
+          Repair Details <span className="font-normal text-[12px]" style={{ color: 'var(--text-muted)' }}>(Optional)</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Authorized Repair Center / Garage Name
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Garage / Workshop
             </label>
             <input
               type="text"
               value={formData.garageName}
               onChange={(e) => setFormData({ ...formData, garageName: e.target.value })}
-              placeholder="e.g. Apex Auto Body Care Center"
+              placeholder="Apex Auto Care Center"
               className="dcare-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Repair Invoice / Estimate Reference No.
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Invoice Number
             </label>
             <input
               type="text"
               value={formData.invoiceNumber}
               onChange={(e) => setFormData({ ...formData, invoiceNumber: e.target.value })}
-              placeholder="e.g. INV-2026-891"
+              placeholder="INV-2026-891"
               className="dcare-input font-mono"
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Accident Narrative & Damage Details
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Incident Summary
             </label>
             <textarea
               rows={3}
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              placeholder="Describe the incident sequence, affected vehicle sections, and road conditions..."
+              placeholder="Briefly describe what happened and damaged parts..."
               className="dcare-input resize-none"
             />
           </div>
         </div>
 
-        <div className="pt-4 border-t border-slate-800 flex justify-between items-center">
-          <div className="text-[11px] text-slate-500">
-            * Mandatory fields required for underwriting registration
-          </div>
-          <div className="flex gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('/claims')}
-              className="dcare-btn-secondary"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="dcare-btn-primary"
-            >
-              {loading ? 'Creating...' : 'Proceed to Ingest Documents'}
-              <ArrowRight size={14} />
-            </button>
-          </div>
+        <div className="pt-4 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+          <button type="button" onClick={() => navigate('/claims')} className="dcare-btn-secondary">
+            Cancel
+          </button>
+          <button type="submit" disabled={loading} className="dcare-btn-primary">
+            <span>{loading ? 'Saving…' : 'Save & Upload Documents'}</span>
+            <ArrowRight size={14} />
+          </button>
         </div>
       </form>
     </div>

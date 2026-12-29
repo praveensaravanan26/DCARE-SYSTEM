@@ -1,9 +1,31 @@
+# Python / AI Service
 ai-service/venv/
-ai-service/__pycache__/
+ai-service/.venv/
+**/__pycache__/
 *.pyc
+.pytest_cache/
+
+# Java / Maven
+target/
+backend/target/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Runtime logs, Redis dumps & Uploaded runtime files
+*.log
+dump.rdb
+uploaded-documents/*.pdf
+uploaded-documents/*.png
+uploaded-documents/*.jpg
+uploaded-documents/*.jpeg
+uploaded-documents/*.bin
+
+# Environment & IDE
 .env
 .env.*
-node_modules/
-target/
 .vscode/
+.idea/
 .DS_Store

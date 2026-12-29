@@ -1,11 +1,33 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Shield, Lock, Mail, User, Phone, ArrowRight, CheckCircle2, AlertCircle, ShieldAlert } from 'lucide-react';
+import { useToast } from '../context/ToastContext';
+import { ThemeSwitcher } from '../components/ThemeSwitcher';
+import { CustomSelect } from '../components/CustomSelect';
+import { DEMO_PERSONAS } from '../utils/demoStore';
+import {
+  Shield,
+  Lock,
+  Mail,
+  User,
+  Phone,
+  ArrowRight,
+  CheckCircle2,
+  AlertCircle,
+  ShieldAlert,
+  Loader2
+} from 'lucide-react';
+
+const ROLE_OPTIONS = [
+  { value: 'ROLE_CUSTOMER', label: 'Policyholder (Customer)', dot: '#16A34A' },
+  { value: 'ROLE_CLAIM_OFFICER', label: 'Claim Review Officer (Staff)', dot: '#2563EB' },
+  { value: 'ROLE_FRAUD_INVESTIGATOR', label: 'Fraud Risk Investigator (SIU)', dot: '#EA580C' }
+];
 
 export const LoginPage = () => {
   const navigate = useNavigate();
-  const { login, register } = useAuth();
+  const { login, register, loginDemo } = useAuth();
+  const toast = useToast();
 
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState('');
@@ -18,38 +40,57 @@ export const LoginPage = () => {
   const [successNotice, setSuccessNotice] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const performLogin = async (loginEmail, loginPass) => {
     setError('');
     setSuccessNotice('');
     setLoading(true);
-
     try {
-      if (isRegister) {
-        const payload = {
-          email: email.trim(),
-          password,
-          fullName: fullName.trim(),
-          phoneNumber: phoneNumber.trim(),
-          role
-        };
-        const res = await register(payload);
-        if (res.isApproved === false || !res.token) {
-          setSuccessNotice(
-            res.message ||
-            'Staff application received! Your account is queued for System Administrator approval. You will be granted access once approved.'
-          );
-          setIsRegister(false);
-          setPassword('');
-        } else {
-          navigate('/dashboard');
-        }
+      const res = await login(loginEmail.trim(), loginPass);
+      toast.success(`Welcome back, ${res.fullName || loginEmail}!`);
+      navigate('/dashboard');
+    } catch (err) {
+      const msg = err.message || 'Authentication failed. Please verify credentials.';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!isRegister) {
+      return performLogin(email, password);
+    }
+
+    setError('');
+    setSuccessNotice('');
+    setLoading(true);
+    try {
+      const payload = {
+        email: email.trim(),
+        password,
+        fullName: fullName.trim(),
+        phoneNumber: phoneNumber.trim(),
+        role
+      };
+      const res = await register(payload);
+      if (res.isApproved === false || !res.token) {
+        const msg =
+          res.message ||
+          'Staff application received! Your account is queued for System Administrator approval.';
+        setSuccessNotice(msg);
+        toast.info('Staff application submitted for administrator clearance.');
+        setIsRegister(false);
+        setPassword('');
       } else {
-        await login(email.trim(), password);
+        toast.success(`Account created! Welcome to DCARE, ${res.fullName}.`);
         navigate('/dashboard');
       }
     } catch (err) {
-      setError(err.message || 'Authentication failed. Please verify credentials.');
+      const msg = err.message || 'Registration failed.';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -58,75 +99,80 @@ export const LoginPage = () => {
   const isStaffRole = role === 'ROLE_CLAIM_OFFICER' || role === 'ROLE_FRAUD_INVESTIGATOR';
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
-      {/* Background Decorative Gradients */}
-      <div className="absolute top-0 left-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen flex flex-col justify-center py-10 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
+      {/* Top-right live theme selector */}
+      <div className="absolute top-5 right-5 z-20">
+        <ThemeSwitcher />
+      </div>
 
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center z-10 mb-8">
-        <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center shadow-xl shadow-blue-600/30 mb-4">
-          <Shield size={28} className="text-white" />
+      {/* Ambient animated glowing orbs */}
+      <div
+        className="absolute -top-20 left-1/4 w-96 h-96 rounded-full blur-3xl pointer-events-none animate-float"
+        style={{ backgroundColor: 'var(--mesh-1)' }}
+      />
+      <div
+        className="absolute -bottom-24 right-1/4 w-96 h-96 rounded-full blur-3xl pointer-events-none animate-float"
+        style={{ backgroundColor: 'var(--mesh-2)', animationDelay: '1.5s' }}
+      />
+
+      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center z-10 mb-6 animate-stagger-1">
+        <div className="relative w-16 h-16 mx-auto mb-4 flex items-center justify-center">
+          <div className="absolute inset-0 rounded-2xl animate-pulse-ring" style={{ border: '2px solid var(--accent-solid)' }} />
+          <div className="w-16 h-16 rounded-2xl dcare-brand-badge flex items-center justify-center">
+            <Shield size={30} className="text-white preserve-white" />
+          </div>
         </div>
-        <h1 className="text-3xl font-heading font-extrabold text-white tracking-tight">
+        <h1 className="text-2xl font-heading font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
           DCARE
         </h1>
-        <p className="mt-1 text-xs text-slate-400 font-medium max-w-sm mx-auto">
-          Document-Centric Automated Risk Evaluation & Fraud Intelligence Platform
+        <p className="mt-1 text-[13px]" style={{ color: 'var(--text-muted)' }}>
+          Motor Insurance Claims &amp; Risk Workspace
         </p>
       </div>
 
-      <div className="sm:mx-auto sm:w-full sm:max-w-md z-10">
-        <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-8 shadow-2xl backdrop-blur-md">
+      <div className="sm:mx-auto sm:w-full sm:max-w-md z-10 animate-stagger-2">
+        <div className="dcare-card p-7 sm:p-8">
           {/* Tabs */}
-          <div className="flex border-b border-slate-800 mb-6">
+          <div className="flex border-b mb-6" style={{ borderColor: 'var(--border-subtle)' }}>
             <button
               type="button"
-              onClick={() => {
-                setIsRegister(false);
-                setError('');
+              onClick={() => { setIsRegister(false); setError(''); }}
+              className="pb-3 text-xs font-bold uppercase tracking-wider border-b-2 mr-6 transition-all"
+              style={{
+                borderColor: !isRegister ? 'var(--accent-solid)' : 'transparent',
+                color: !isRegister ? 'var(--accent-text)' : 'var(--text-muted)'
               }}
-              className={`pb-3 text-xs font-bold uppercase tracking-wider border-b-2 mr-6 transition ${
-                !isRegister
-                  ? 'border-blue-500 text-blue-400'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
             >
               Sign In
             </button>
             <button
               type="button"
-              onClick={() => {
-                setIsRegister(true);
-                setError('');
-                setSuccessNotice('');
+              onClick={() => { setIsRegister(true); setError(''); setSuccessNotice(''); }}
+              className="pb-3 text-xs font-bold uppercase tracking-wider border-b-2 transition-all"
+              style={{
+                borderColor: isRegister ? 'var(--accent-solid)' : 'transparent',
+                color: isRegister ? 'var(--accent-text)' : 'var(--text-muted)'
               }}
-              className={`pb-3 text-xs font-bold uppercase tracking-wider border-b-2 transition ${
-                isRegister
-                  ? 'border-blue-500 text-blue-400'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
             >
               Register Account
             </button>
           </div>
 
-          {/* Success Notice */}
           {successNotice && (
-            <div className="mb-5 p-3.5 rounded-xl bg-blue-950/60 border border-blue-800/50 text-blue-200 text-xs flex items-start gap-2.5">
+            <div className="mb-5 p-3.5 rounded-xl bg-blue-950/60 border border-blue-800/50 text-blue-200 text-xs flex items-start gap-2.5 animate-fade-in">
               <CheckCircle2 size={16} className="text-blue-400 shrink-0 mt-0.5" />
               <div>
-                <div className="font-bold text-blue-300">Registration Submitted</div>
+                <div className="font-bold">Registration Submitted</div>
                 <div className="mt-0.5 leading-relaxed">{successNotice}</div>
               </div>
             </div>
           )}
 
-          {/* Error Message */}
           {error && (
-            <div className="mb-5 p-3.5 rounded-xl bg-red-950/50 border border-red-800/50 text-red-200 text-xs flex items-start gap-2.5">
+            <div className="mb-5 p-3.5 rounded-xl bg-red-950/50 border border-red-800/50 text-red-200 text-xs flex items-start gap-2.5 animate-fade-in">
               <AlertCircle size={16} className="text-red-400 shrink-0 mt-0.5" />
               <div>
-                <div className="font-bold text-red-300">Authentication Error</div>
+                <div className="font-bold">Authentication Error</div>
                 <div className="mt-0.5 leading-relaxed">{error}</div>
               </div>
             </div>
@@ -136,58 +182,50 @@ export const LoginPage = () => {
             {isRegister && (
               <>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
                     Full Name *
                   </label>
                   <div className="relative">
-                    <User size={15} className="absolute left-3 top-3 text-slate-500" />
+                    <User size={15} className="absolute left-3.5 top-3 text-slate-500" />
                     <input
                       type="text"
                       required
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="e.g. Johnathan Miller"
-                      className="dcare-input pl-9"
+                      className="dcare-input pl-10"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Account Role Type *
+                  <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+                    Role *
                   </label>
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value)}
-                    className="dcare-select"
-                  >
-                    <option value="ROLE_CUSTOMER">Policyholder (Customer)</option>
-                    <option value="ROLE_CLAIM_OFFICER">Claim Review Officer (Staff)</option>
-                    <option value="ROLE_FRAUD_INVESTIGATOR">Fraud Risk Investigator (SIU)</option>
-                  </select>
+                  <CustomSelect value={role} onChange={setRole} options={ROLE_OPTIONS} />
                 </div>
 
                 {isStaffRole && (
-                  <div className="p-3 rounded-lg bg-amber-950/40 border border-amber-800/40 text-amber-300 text-[11px] leading-relaxed flex items-start gap-2">
+                  <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-800/40 text-amber-300 text-[11px] leading-relaxed flex items-start gap-2">
                     <ShieldAlert size={14} className="text-amber-400 shrink-0 mt-0.5" />
                     <span>
-                      <strong>Enterprise Policy:</strong> Staff accounts ({role === 'ROLE_CLAIM_OFFICER' ? 'Claim Officer' : 'Fraud Investigator'}) require mandatory administrator identity verification before access is activated.
+                      <strong>Enterprise Policy:</strong> Staff accounts require System Administrator clearance before first login.
                     </span>
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
                     Phone Number
                   </label>
                   <div className="relative">
-                    <Phone size={15} className="absolute left-3 top-3 text-slate-500" />
+                    <Phone size={15} className="absolute left-3.5 top-3 text-slate-500" />
                     <input
                       type="text"
                       value={phoneNumber}
                       onChange={(e) => setPhoneNumber(e.target.value)}
-                      placeholder="+1-800-555-0199"
-                      className="dcare-input pl-9 font-mono"
+                      placeholder="+91-98200-01099"
+                      className="dcare-input pl-10 font-mono"
                     />
                   </div>
                 </div>
@@ -195,35 +233,35 @@ export const LoginPage = () => {
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
-                Corporate Email Address *
+              <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+                Email *
               </label>
               <div className="relative">
-                <Mail size={15} className="absolute left-3 top-3 text-slate-500" />
+                <Mail size={15} className="absolute left-3.5 top-3 text-slate-500" />
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="user@dcare.local"
-                  className="dcare-input pl-9 font-mono"
+                  className="dcare-input pl-10 font-mono"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
                 Password *
               </label>
               <div className="relative">
-                <Lock size={15} className="absolute left-3 top-3 text-slate-500" />
+                <Lock size={15} className="absolute left-3.5 top-3 text-slate-500" />
                 <input
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="dcare-input pl-9"
+                  className="dcare-input pl-10"
                 />
               </div>
             </div>
@@ -231,18 +269,62 @@ export const LoginPage = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full dcare-btn-primary justify-center py-2.5 mt-4 text-sm font-bold shadow-lg shadow-blue-600/30"
+              className="w-full dcare-btn-primary justify-center py-2.5 mt-2 text-sm font-bold"
             >
-              {loading ? 'Processing...' : isRegister ? 'Submit Registration' : 'Sign In'}
-              <ArrowRight size={14} />
+              {loading ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  <span>Authenticating...</span>
+                </>
+              ) : (
+                <>
+                  <span>{isRegister ? 'Submit Registration' : 'Sign In'}</span>
+                  <ArrowRight size={14} />
+                </>
+              )}
             </button>
           </form>
 
-          <div className="mt-6 pt-4 border-t border-slate-800 text-center">
-            <p className="text-[11px] text-slate-500">
-              Protected by Enterprise Role-Based Access Control (RBAC) & Immutable Compliance Audit.
-            </p>
-          </div>
+          {/* Quick Demo Role Login */}
+          {!isRegister && (
+            <div className="mt-6 pt-5 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="mb-3">
+                <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                  Quick Demo
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {DEMO_PERSONAS.map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      loginDemo(p.key);
+                      toast.info(`Signed in as ${p.label}.`);
+                      navigate('/dashboard');
+                    }}
+                    className="p-2.5 rounded-xl border text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-card)'
+                    }}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: p.accent }} />
+                      <span className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                        {p.label}
+                      </span>
+                    </div>
+                    <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+                      {p.subtitle}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

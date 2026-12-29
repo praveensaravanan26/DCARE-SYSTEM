@@ -68,6 +68,20 @@ public class JwtTokenProvider {
         return claims.get("role", String.class);
     }
 
+    public long getRemainingValidityMs(String token) {
+        try {
+            Date expiration = Jwts.parser()
+                    .verifyWith(getSigningKey())
+                    .build()
+                    .parseSignedClaims(token)
+                    .getPayload()
+                    .getExpiration();
+            return Math.max(0L, expiration.getTime() - System.currentTimeMillis());
+        } catch (JwtException | IllegalArgumentException ex) {
+            return 0L;
+        }
+    }
+
     public boolean validateToken(String authToken) {
         try {
             Jwts.parser().verifyWith(getSigningKey()).build().parseSignedClaims(authToken);

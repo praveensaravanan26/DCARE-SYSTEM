@@ -1,8 +1,15 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+import { AnimatedCounter } from './LoadingStates';
 
 export const RiskGauge = ({ score = 0, level = 'LOW', recommendation = '' }) => {
   const numScore = Math.max(0, Math.min(100, Number(score) || 0));
-  
+  const [animatedPct, setAnimatedPct] = useState(0);
+
+  useEffect(() => {
+    const t = setTimeout(() => setAnimatedPct(numScore), 80);
+    return () => clearTimeout(t);
+  }, [numScore]);
+
   const getColor = (lvl) => {
     switch (lvl?.toUpperCase()) {
       case 'CRITICAL': return '#ef4444';
@@ -14,21 +21,25 @@ export const RiskGauge = ({ score = 0, level = 'LOW', recommendation = '' }) => 
 
   const color = getColor(level);
   const circumference = 2 * Math.PI * 48;
-  const strokeDashoffset = circumference - (numScore / 100) * circumference;
+  const strokeDashoffset = circumference - (animatedPct / 100) * circumference;
 
   return (
-    <div className="dcare-card flex flex-col items-center justify-center p-6 text-center">
-      <h3 className="text-sm font-semibold tracking-wider text-slate-400 uppercase mb-4">
-        Evidence-Aware Risk Score
+    <div className="dcare-card-lift flex flex-col items-center justify-center p-6 text-center">
+      <h3 className="text-[12px] font-semibold tracking-wider uppercase mb-3" style={{ color: 'var(--text-muted)' }}>
+        Risk Score
       </h3>
-      
-      <div className="relative flex items-center justify-center w-36 h-36">
-        <svg className="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
+
+      <div className="relative flex items-center justify-center w-40 h-40">
+        <div
+          className="absolute inset-4 rounded-full opacity-20 blur-xl transition-colors duration-500"
+          style={{ backgroundColor: color }}
+        />
+        <svg className="w-full h-full transform -rotate-90 relative z-10" viewBox="0 0 120 120">
           <circle
             cx="60"
             cy="60"
             r="48"
-            stroke="#1e293b"
+            stroke="var(--gauge-track)"
             strokeWidth="10"
             fill="transparent"
           />
@@ -42,23 +53,31 @@ export const RiskGauge = ({ score = 0, level = 'LOW', recommendation = '' }) => 
             strokeDashoffset={strokeDashoffset}
             strokeLinecap="round"
             fill="transparent"
-            style={{ transition: 'stroke-dashoffset 0.8s ease-in-out' }}
+            style={{
+              transition: 'stroke-dashoffset 1s cubic-bezier(0.16, 1, 0.3, 1)',
+              filter: `drop-shadow(0 0 6px ${color}88)`
+            }}
           />
         </svg>
 
-        <div className="absolute flex flex-col items-center justify-center text-center">
-          <span className="text-3xl font-extrabold text-white font-heading">
-            {numScore.toFixed(1)}
+        <div className="absolute flex flex-col items-center justify-center text-center z-10">
+          <span className="text-3xl font-extrabold font-heading" style={{ color: 'var(--text-primary)' }}>
+            <AnimatedCounter value={numScore} decimals={1} duration={900} />
           </span>
-          <span className="text-xs font-semibold uppercase tracking-wider" style={{ color }}>
+          <span
+            className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full mt-1"
+            style={{ color, backgroundColor: `${color}1f`, border: `1px solid ${color}44` }}
+          >
             {level}
           </span>
         </div>
       </div>
 
-      <div className="mt-4 pt-3 border-t border-slate-800 w-full text-center">
-        <div className="text-xs text-slate-400 font-medium">Recommendation:</div>
-        <div className="text-xs font-semibold text-slate-200 mt-0.5">
+      <div className="mt-4 pt-3 border-t w-full text-center" style={{ borderColor: 'var(--border-subtle)' }}>
+        <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+          AI Decision-Support Recommendation
+        </div>
+        <div className="text-xs font-semibold mt-1" style={{ color: 'var(--text-primary)' }}>
           {recommendation || 'Standard Processing Protocol'}
         </div>
       </div>

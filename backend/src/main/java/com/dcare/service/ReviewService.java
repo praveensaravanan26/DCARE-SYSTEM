@@ -20,13 +20,16 @@ public class ReviewService {
     private final ClaimRepository claimRepository;
     private final ClaimReviewRepository claimReviewRepository;
     private final AuditService auditService;
+    private final AnalyticsService analyticsService;
 
     public ReviewService(ClaimRepository claimRepository,
                          ClaimReviewRepository claimReviewRepository,
-                         AuditService auditService) {
+                         AuditService auditService,
+                         AnalyticsService analyticsService) {
         this.claimRepository = claimRepository;
         this.claimReviewRepository = claimReviewRepository;
         this.auditService = auditService;
+        this.analyticsService = analyticsService;
     }
 
     @Transactional
@@ -74,6 +77,8 @@ public class ReviewService {
         auditService.logAction(currentUser.getId(), currentUser.getEmail(), "DECISION_MADE",
                 "CLAIM_REVIEW", savedReview.getId().toString(),
                 "Claim #" + claim.getClaimNumber() + " review decision: " + request.getDecision() + ". Notes: " + request.getNotes(), null);
+
+        analyticsService.evictAnalyticsCache();
 
         return savedReview;
     }

@@ -2,32 +2,33 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { RiskGauge } from '../components/RiskGauge';
 import { ConsistencyMatrix } from '../components/ConsistencyMatrix';
 import { ShapVisualizer } from '../components/ShapVisualizer';
 import { EvidencePanel } from '../components/EvidencePanel';
-import {
-  Sparkles,
-  ShieldCheck,
-  Search,
-  ArrowRight,
-  FolderOpen,
-  FileCheck2,
-  CheckCircle2,
-  XCircle,
-  HelpCircle
-} from 'lucide-react';
+import { ClaimStepper } from '../components/ClaimStepper';
+import { CustomSelect } from '../components/CustomSelect';
+import { SkeletonRiskHub, AiProcessingOverlay } from '../components/LoadingStates';
+
+const DECISION_OPTIONS = [
+  { value: 'APPROVE', label: 'Approve Claim', dot: '#16A34A' },
+  { value: 'REQUEST_INFORMATION', label: 'Request More Information', dot: '#CA8A04' },
+  { value: 'SEND_TO_INVESTIGATION', label: 'Send to Investigation (SIU)', dot: '#EA580C' },
+  { value: 'REJECT', label: 'Reject Claim', dot: '#E11D48' }
+];
+import { Sparkles, FileCheck2, ArrowLeft } from 'lucide-react';
 
 export const ClaimRiskPage = () => {
   const { id } = useParams();
   const { canReview } = useAuth();
+  const toast = useToast();
 
   const [claim, setClaim] = useState(null);
   const [riskData, setRiskData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [evaluating, setEvaluating] = useState(false);
 
-  // Review Modal State
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [decision, setDecision] = useState('APPROVE');
   const [notes, setNotes] = useState('');
@@ -43,8 +44,6 @@ export const ClaimRiskPage = () => {
       const data = await api.getRiskDetails(id);
       setClaim(data.claim);
       setRiskData(data);
-    } catch (err) {
-      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -56,8 +55,9 @@ export const ClaimRiskPage = () => {
       const res = await api.evaluateClaimRisk(id);
       setClaim(res.claim);
       setRiskData(res);
+      toast.success(`Risk score: ${res.assessment?.overallRiskScore}/100 (${res.assessment?.riskLevel})`);
     } catch (err) {
-      alert('Risk assessment failed: ' + err.message);
+      toast.error(err.message || 'Risk evaluation failed.');
     } finally {
       setEvaluating(false);
     }
@@ -67,19 +67,20 @@ export const ClaimRiskPage = () => {
     e.preventDefault();
     if (!notes.trim()) return;
     setSubmittingReview(true);
-
     try {
       await api.submitReview(id, decision, notes);
       setReviewModalOpen(false);
       setNotes('');
       await loadRiskData();
-      alert('Review decision successfully submitted and recorded in audit trail.');
+      toast.success('Decision saved.');
     } catch (err) {
-      alert('Review submission failed: ' + err.message);
+      toast.error(err.message || 'Could not save decision.');
     } finally {
       setSubmittingReview(false);
     }
   };
+
+  if (loading) return <SkeletonRiskHub />;
 
   const assessment = riskData?.assessment;
   const validations = riskData?.validations || [];
@@ -90,51 +91,54 @@ export const ClaimRiskPage = () => {
   if (assessment?.shapSummaryJson) {
     try {
       shapSummary = JSON.parse(assessment.shapSummaryJson);
-    } catch (ignored) {}
+    } catch (_) {}
   }
 
+  const signalCards = [
+    { label: 'ML Fraud Prob', value: `${(Number(features.supervisedProb || 0) * 100).toFixed(1)}%` },
+    { label: 'Anomaly Score', value: `${Number(features.anomalyScore || 0).toFixed(1)} / 100` },
+    { label: 'Amount Z-Score', value: `${Number(features.claimAmountZscore || 0).toFixed(2)} σ` },
+    { label: '90-Day Claims', value: `${features.claimFrequency90d || 0}` },
+    { label: 'Doc Mismatches', value: `${features.documentMismatchCount || 0}` },
+    { label: 'Duplicate File', value: features.duplicateIndicator > 0 ? 'Detected' : 'None' },
+    { label: 'Garage Repeats', value: `${features.garageRepeatCount || 0}` },
+    { label: 'Filing Delay', value: `${features.incidentToClaimDelayDays || 1}d` }
+  ];
+
   return (
-    <div className="page-wrapper space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+    <div className="page-wrapper">
+      <AiProcessingOverlay visible={evaluating} title="Recalculating Fraud Risk & SHAP" />
+
+      <header className="yrp-header">
         <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight font-heading">
-            Risk Evaluation & Explainability Hub
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Claim #{claim?.claimNumber} • Evidence-aware hybrid scoring (XGBoost + Random Forest + Isolation Forest)
-          </p>
+          <div className="flex items-center gap-2.5">
+            <Link to={`/claims/${id}`} className="p-1.5 rounded-lg border transition" style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }} title="Back to Claim">
+              <ArrowLeft size={15} />
+            </Link>
+            <h1 className="yrp-header__title">Risk &amp; Decision — {claim?.claimNumber || ''}</h1>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Link to={`/claims/${id}/documents`} className="dcare-btn-secondary">
-            <FolderOpen size={14} />
-            <span>Documents & OCR</span>
-          </Link>
-
-          <button
-            onClick={handleReevaluate}
-            disabled={evaluating}
-            className="dcare-btn-secondary"
-          >
-            <Sparkles size={14} className={evaluating ? 'animate-spin text-amber-400' : 'text-amber-400'} />
-            <span>{evaluating ? 'Evaluating...' : 'Re-Calculate Risk'}</span>
-          </button>
-
+        <div className="flex items-center gap-2">
           {canReview && (
-            <button
-              onClick={() => setReviewModalOpen(true)}
-              className="dcare-btn-primary"
-            >
+            <button onClick={handleReevaluate} disabled={evaluating} className="dcare-btn-secondary">
+              <Sparkles size={14} className={evaluating ? 'animate-spin' : ''} />
+              <span>{evaluating ? 'Checking…' : 'Recalculate'}</span>
+            </button>
+          )}
+          {canReview && (
+            <button onClick={() => setReviewModalOpen(true)} className="dcare-btn-primary">
               <FileCheck2 size={14} />
-              <span>Submit Review Decision</span>
+              <span>Record Decision</span>
             </button>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* Top Grid: Risk Gauge + Historical Feature Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <ClaimStepper claimId={id} activeStep="risk" riskScore={assessment?.overallRiskScore || claim?.riskScore} />
+
+      {/* Gauge + 8 Clean Signal Tiles */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-1">
           <RiskGauge
             score={assessment?.overallRiskScore || claim?.riskScore || 0}
@@ -143,136 +147,59 @@ export const ClaimRiskPage = () => {
           />
         </div>
 
-        <div className="lg:col-span-2 dcare-card space-y-4">
-          <h3 className="font-heading font-semibold text-sm text-slate-300 uppercase tracking-wider">
-            Engineered Multi-Source Feature Signals
+        <div className="lg:col-span-2 dcare-card flex flex-col justify-between">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-muted)' }}>
+            Key Risk Signals
           </h3>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="bg-slate-900 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-500 block">Supervised Prob:</span>
-              <span className="font-mono font-bold text-slate-200 text-sm">
-                {(Number(features.supervisedProb || 0) * 100).toFixed(1)}%
-              </span>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-500 block">Anomaly Score:</span>
-              <span className="font-mono font-bold text-slate-200 text-sm">
-                {Number(features.anomalyScore || 0).toFixed(1)} / 100
-              </span>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-500 block">Amount Z-Score:</span>
-              <span className="font-mono font-bold text-amber-300 text-sm">
-                {Number(features.claimAmountZscore || 0).toFixed(2)} σ
-              </span>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-500 block">90-Day Velocity:</span>
-              <span className="font-mono font-bold text-slate-200 text-sm">
-                {features.claimFrequency90d || 0} claims
-              </span>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-500 block">Document Mismatches:</span>
-              <span className="font-mono font-bold text-orange-400 text-sm">
-                {features.documentMismatchCount || 0}
-              </span>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-500 block">Duplicate File Flag:</span>
-              <span className="font-mono font-bold text-slate-200 text-sm">
-                {features.duplicateIndicator > 0 ? 'DETECTED' : 'None'}
-              </span>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-500 block">Garage Invocations:</span>
-              <span className="font-mono font-bold text-slate-200 text-sm">
-                {features.garageRepeatCount || 0} times
-              </span>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-500 block">Filing Delay:</span>
-              <span className="font-mono font-bold text-slate-200 text-sm">
-                {features.incidentToClaimDelayDays || 1} days
-              </span>
-            </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {signalCards.map((s) => (
+              <div
+                key={s.label}
+                className="p-3 rounded-lg border"
+                style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>{s.label}</div>
+                <div className="text-[15px] font-bold tabular-nums mt-1" style={{ color: 'var(--text-primary)' }}>
+                  {s.value}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Cross-Document Consistency Matrix */}
       <ConsistencyMatrix validations={validations} />
-
-      {/* SHAP Feature Attribution */}
+      <EvidencePanel evidence={evidence} />
       <ShapVisualizer shapSummary={shapSummary} />
 
-      {/* Risk Evidence Panel */}
-      <EvidencePanel evidence={evidence} />
-
-      {/* Review Modal */}
+      {/* Decision Modal */}
       {reviewModalOpen && (
         <div className="modal-overlay">
           <div className="modal-card p-6">
-            <h3 className="font-heading font-bold text-lg text-white mb-2">
-              Submit Claim Review Decision
-            </h3>
-            <p className="text-xs text-slate-400 mb-4">
-              Authorized decision-support action. The final review decision, note, and reviewer timestamp will be recorded immutably in the audit log.
+            <h3 className="font-heading font-bold text-[17px] mb-1">Record Decision</h3>
+            <p className="text-[12.5px] mb-4" style={{ color: 'var(--text-muted)' }}>
+              Claim {claim?.claimNumber} &bull; Risk {assessment?.overallRiskScore || claim?.riskScore || 0}/100
             </p>
-
             <form onSubmit={handleReviewSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Review Decision *
-                </label>
-                <select
-                  value={decision}
-                  onChange={(e) => setDecision(e.target.value)}
-                  className="dcare-select"
-                >
-                  <option value="APPROVE">Approve Claim (Clear for Settlement)</option>
-                  <option value="REQUEST_INFORMATION">Request Additional Information (Verification Needed)</option>
-                  <option value="SEND_TO_INVESTIGATION">Send to Fraud Investigation Unit</option>
-                  <option value="REJECT">Reject / Decline Claim</option>
-                </select>
+                <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Decision *</label>
+                <CustomSelect value={decision} onChange={setDecision} options={DECISION_OPTIONS} />
               </div>
-
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Investigation & Reviewer Notes *
-                </label>
+                <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Notes *</label>
                 <textarea
                   required
                   rows={4}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="State the objective rationale, verified document evidence, and action taken..."
+                  placeholder="Write your findings and reason for this decision..."
                   className="dcare-input resize-none"
                 />
               </div>
-
-              <div className="pt-4 border-t border-slate-800 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setReviewModalOpen(false)}
-                  className="dcare-btn-secondary"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingReview}
-                  className="dcare-btn-primary"
-                >
-                  {submittingReview ? 'Submitting...' : 'Commit Decision'}
+              <div className="pt-3 border-t flex justify-end gap-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                <button type="button" onClick={() => setReviewModalOpen(false)} className="dcare-btn-secondary">Cancel</button>
+                <button type="submit" disabled={submittingReview} className="dcare-btn-primary">
+                  {submittingReview ? 'Saving…' : 'Save Decision'}
                 </button>
               </div>
             </form>

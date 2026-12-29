@@ -71,7 +71,7 @@ def main():
     primary_policy = policies[0]
     policy_num = primary_policy["policyNumber"]
     vehicle_num = primary_policy["vehicleNumber"]
-    print(f"  Active Policy Number: {policy_num} | Vehicle: {vehicle_num} | Coverage: ${primary_policy['coverageAmount']}")
+    print(f"  Active Policy Number: {policy_num} | Vehicle: {vehicle_num} | Coverage: ₹{primary_policy['coverageAmount']}")
 
     # -------------------------------------------------------------
     # 2. Scenario 1: Clean Claim (Straight-Through Processing)
@@ -158,19 +158,11 @@ def main():
     claim2_num = claim2["claimNumber"]
     print(f"  Created Claim: {claim2_num} (ID: {claim2_id})")
 
-    # Upload mismatch estimate and mismatch police report
+    # Upload mismatch claim form, mismatch estimate, and mismatch police report
+    # (Verifies true per-document comparison: Claim Form matches date while Accident Report mismatches)
+    doc_mis_form = os.path.join(DEMO_DOCS_DIR, "scenario2_claim_form.pdf")
     doc_mis_est = os.path.join(DEMO_DOCS_DIR, "scenario2_repair_invoice_mismatch.pdf")
     doc_mis_pol = os.path.join(DEMO_DOCS_DIR, "scenario2_accident_report_mismatch.pdf")
-    
-    with open(doc_mis_est, "rb") as f:
-        up_resp = requests.post(
-            f"{BASE_URL}/claims/{claim2_id}/documents",
-            files={"file": ("scenario2_repair_invoice_mismatch.pdf", f, "application/pdf")},
-            data={"documentType": "REPAIR_INVOICE"},
-            headers=cust_headers
-        )
-        assert_true(up_resp.status_code == 200, "Uploaded scenario2_repair_invoice_mismatch.pdf")
-        doc2_id = up_resp.json()["id"]
 
     with open(doc_mis_pol, "rb") as f:
         up_resp2 = requests.post(
@@ -180,6 +172,25 @@ def main():
             headers=cust_headers
         )
         assert_true(up_resp2.status_code == 200, "Uploaded scenario2_accident_report_mismatch.pdf")
+
+    with open(doc_mis_form, "rb") as f:
+        up_resp_cf = requests.post(
+            f"{BASE_URL}/claims/{claim2_id}/documents",
+            files={"file": ("scenario2_claim_form.pdf", f, "application/pdf")},
+            data={"documentType": "CLAIM_FORM"},
+            headers=cust_headers
+        )
+        assert_true(up_resp_cf.status_code == 200, "Uploaded scenario2_claim_form.pdf")
+
+    with open(doc_mis_est, "rb") as f:
+        up_resp = requests.post(
+            f"{BASE_URL}/claims/{claim2_id}/documents",
+            files={"file": ("scenario2_repair_invoice_mismatch.pdf", f, "application/pdf")},
+            data={"documentType": "REPAIR_INVOICE"},
+            headers=cust_headers
+        )
+        assert_true(up_resp.status_code == 200, "Uploaded scenario2_repair_invoice_mismatch.pdf")
+        doc2_id = up_resp.json()["id"]
 
     # Trigger AI Risk Assessment
     risk2_resp = requests.post(f"{BASE_URL}/claims/{claim2_id}/evaluate", headers=officer_headers)
@@ -193,6 +204,10 @@ def main():
     for v in validations:
         status_icon = "⚠️" if v["status"] in ["FAILED", "WARNING"] else "✓"
         print(f"    {status_icon} [{v['ruleName']}] {v['status']}: {v['description']}")
+    failed_rules = {v["ruleName"] for v in validations if v["status"] in ("FAILED", "WARNING")}
+    assert_true("DOCUMENT_DATE_MISMATCH" in failed_rules, "Per-document date mismatch detected despite matching Claim Form")
+    assert_true("CLAIM_AMOUNT_INVOICE_MISMATCH" in failed_rules, "Invoice amount mismatch detected (₹49,500 vs ₹42,000)")
+    assert_true(float(assessment2["overallRiskScore"]) >= 62.0, "Scenario 2 escalated to HIGH risk (>= 62.0)")
 
     # Officer refers Claim 2 to SIU (Special Investigation Unit)
     review2_payload = {
@@ -301,7 +316,7 @@ def main():
     print(f"  Processed Claims: {analytics.get('claimsProcessed')}")
     print(f"  Requiring Review: {analytics.get('claimsRequiringReview')}")
     print(f"  High Risk Claims: {analytics.get('highRiskClaims')}")
-    print(f"  Total Value: ${float(analytics.get('totalClaimedVolume', 0)):,.2f}")
+    print(f"  Total Value: ₹{float(analytics.get('totalClaimedVolume', 0)):,.2f}")
     print(f"  Risk Breakdown: {analytics.get('riskLevelDistribution')}")
     assert_true(analytics.get("totalClaims", 0) >= 4, "Analytics reflects created claims")
     assert_true(float(analytics.get("totalClaimedVolume", 0)) > 0, "Analytics totalClaimedVolume is positive")
@@ -314,6 +329,59 @@ def main():
     print(f"  Recent Audit Logs:")
     for log in audit_logs[:5]:
         print(f"    - [{log['createdAt']}] User: {log['userEmail']} | Action: {log['action']} | Entity: {log['entityType']}:{log['entityId']}")
+
+    # -------------------------------------------------------------
+    # 6b. Security, RBAC, Document Auth, Policy Isolation & Redis Logout
+    # -------------------------------------------------------------
+    log_step("6b. Security, RBAC, Document Auth & Redis Token Revocation")
+
+    # Unauthenticated document download must be blocked
+    unauth_dl = requests.get(f"{BASE_URL}/documents/download/{doc1_id}")
+    assert_true(unauth_dl.status_code in (401, 403), f"Unauthenticated document download blocked (HTTP {unauth_dl.status_code})")
+
+    # Authenticated owner download must succeed
+    auth_dl = requests.get(f"{BASE_URL}/documents/download/{doc1_id}", headers=cust_headers)
+    assert_true(auth_dl.status_code == 200 and auth_dl.content.startswith(b"%PDF"), "Authenticated PDF download verified")
+
+    # Customer cannot self-evaluate risk, tamper OCR fields, read analytics, or read entity audit logs
+    assert_true(requests.post(f"{BASE_URL}/claims/{claim1_id}/evaluate", headers=cust_headers).status_code == 403,
+                "Customer blocked from invoking /evaluate (403)")
+    assert_true(requests.post(f"{BASE_URL}/claims/{claim1_id}/fields/correct",
+                              json={"fieldName": "invoice_amount", "correctedValue": "100"},
+                              headers=cust_headers).status_code == 403,
+                "Customer blocked from tampering OCR extracted fields (403)")
+    assert_true(requests.get(f"{BASE_URL}/analytics/dashboard", headers=cust_headers).status_code == 403,
+                "Customer blocked from staff analytics endpoint (403)")
+    assert_true(requests.get(f"{BASE_URL}/audit-logs/entity/{claim1_id}", headers=cust_headers).status_code == 403,
+                "Customer blocked from entity audit logs (403)")
+
+    # Newly registered customer with 0 policies must receive empty policy list (no cross-tenant leak)
+    unique_email = f"isolated_{int(datetime.now().timestamp())}@dcare.local"
+    reg_resp = requests.post(f"{BASE_URL}/auth/register", json={
+        "email": unique_email,
+        "password": "UserPass@123",
+        "fullName": "Isolated Test Policyholder",
+        "role": "ROLE_CUSTOMER",
+        "phoneNumber": "+1-555-0199"
+    })
+    assert_true(reg_resp.status_code == 200, "Fresh customer registered for isolation & logout test")
+    fresh_token = reg_resp.json()["token"]
+    fresh_headers = {"Authorization": f"Bearer {fresh_token}"}
+    fresh_pol = requests.get(f"{BASE_URL}/policies", headers=fresh_headers)
+    assert_true(fresh_pol.status_code == 200 and fresh_pol.json() == [],
+                "Fresh customer with 0 policies receives empty list (no policy leak)")
+
+    # Redis JWT Blacklist Logout Verification
+    logout_resp = requests.post(f"{BASE_URL}/auth/logout", headers=fresh_headers)
+    assert_true(logout_resp.status_code == 200, "Logout endpoint revoked JWT via Redis")
+    me_after_logout = requests.get(f"{BASE_URL}/auth/me", headers=fresh_headers)
+    assert_true(me_after_logout.status_code in (401, 403),
+                f"Revoked JWT rejected on subsequent request (HTTP {me_after_logout.status_code})")
+
+    # Verify all 5 trained ML models are reported in analytics
+    model_metrics = analytics.get("modelMetrics", {})
+    for m_key in ("logistic_regression", "svm_rbf", "random_forest", "xgboost", "isolation_forest"):
+        assert_true(m_key in model_metrics, f"Analytics exposes verified '{m_key}' benchmark metrics")
 
     # -------------------------------------------------------------
     # 7. Final Completion Report

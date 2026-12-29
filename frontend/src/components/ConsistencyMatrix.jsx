@@ -1,28 +1,27 @@
 import React from 'react';
-import { CheckCircle, AlertTriangle, XCircle, ArrowRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
+import { formatDisplayText, formatEnumLabel } from '../utils/dateFormat';
 
 export const ConsistencyMatrix = ({ validations = [] }) => {
   if (!validations || validations.length === 0) {
     return (
-      <div className="dcare-card p-6 text-center text-slate-400 text-sm">
-        No cross-document validations recorded yet. Upload supporting documents and run evaluation.
+      <div className="yrp-empty text-[13px]">
+        <strong style={{ color: 'var(--text-primary)' }}>No document checks yet</strong>
+        <span>Upload supporting documents and run Risk Check to verify dates, amounts, and vehicle plates.</span>
       </div>
     );
   }
 
+  const passedCount = validations.filter((v) => v.status === 'PASSED').length;
+
   return (
-    <div className="dcare-card overflow-hidden">
-      <div className="p-4 border-b border-slate-800 flex justify-between items-center">
-        <div>
-          <h3 className="font-heading font-semibold text-base text-slate-100">
-            Cross-Document Consistency Matrix
-          </h3>
-          <p className="text-xs text-slate-400">
-            Automated verification of dates, amounts, vehicle registrations & duplicate hashes
-          </p>
-        </div>
-        <span className="text-xs font-medium px-2.5 py-1 rounded bg-slate-800 text-slate-300">
-          {validations.filter(v => v.status === 'PASSED').length} / {validations.length} Passed
+    <div className="dcare-card p-0 overflow-hidden">
+      <div className="px-5 py-3.5 border-b flex justify-between items-center" style={{ borderColor: 'var(--border-subtle)' }}>
+        <h3 className="font-heading font-semibold text-[15px]" style={{ color: 'var(--text-primary)' }}>
+          Document Checks
+        </h3>
+        <span className="badge badge-neutral tabular-nums">
+          {passedCount} / {validations.length} Passed
         </span>
       </div>
 
@@ -30,64 +29,45 @@ export const ConsistencyMatrix = ({ validations = [] }) => {
         <table className="dcare-table">
           <thead>
             <tr>
-              <th>Rule & Category</th>
-              <th>Status</th>
-              <th>Severity</th>
-              <th>Source / Target</th>
-              <th>Detected Value</th>
-              <th>Expected Value</th>
+              <th>Check</th>
+              <th>Result</th>
+              <th>Source</th>
+              <th>Found</th>
+              <th>Expected</th>
             </tr>
           </thead>
           <tbody>
             {validations.map((val, idx) => {
-              const isPassed = val.status === 'PASSED';
-              const isWarning = val.status === 'WARNING';
-              const isFailed = val.status === 'FAILED';
+              const badgeCls =
+                val.status === 'PASSED' ? 'badge-low' : val.status === 'WARNING' ? 'badge-medium' : 'badge-critical';
+              const badgeLabel =
+                val.status === 'PASSED' ? 'Passed' : val.status === 'WARNING' ? 'Warning' : 'Mismatch';
 
               return (
                 <tr key={val.id || idx}>
                   <td>
-                    <div className="font-semibold text-slate-200">{val.ruleName}</div>
-                    <div className="text-xs text-slate-400 mt-0.5">{val.description}</div>
-                  </td>
-                  <td>
-                    {isPassed && (
-                      <span className="badge badge-low">
-                        <CheckCircle size={12} /> Passed
-                      </span>
-                    )}
-                    {isWarning && (
-                      <span className="badge badge-medium">
-                        <AlertTriangle size={12} /> Warning
-                      </span>
-                    )}
-                    {isFailed && (
-                      <span className="badge badge-critical">
-                        <XCircle size={12} /> Mismatch
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    <span className={`text-xs font-semibold ${
-                      val.severity === 'CRITICAL' ? 'text-red-400' :
-                      val.severity === 'HIGH' ? 'text-orange-400' :
-                      val.severity === 'MEDIUM' ? 'text-amber-400' : 'text-emerald-400'
-                    }`}>
-                      {val.severity}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="text-xs font-mono text-slate-300 flex items-center gap-1">
-                      <span>{val.sourceDocumentType || 'DOC'}</span>
-                      <ArrowRight size={10} className="text-slate-500" />
-                      <span>{val.targetDocumentType || 'CLAIM'}</span>
+                    <div className="font-semibold text-[13px]" style={{ color: 'var(--text-primary)' }}>
+                      {formatEnumLabel(val.ruleName)}
+                    </div>
+                    <div className="text-[12px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                      {formatDisplayText(val.description)}
                     </div>
                   </td>
-                  <td className="font-mono text-xs text-amber-300">
-                    {val.detectedValue || '—'}
+                  <td>
+                    <span className={`badge ${badgeCls}`}>{badgeLabel}</span>
                   </td>
-                  <td className="font-mono text-xs text-slate-300">
-                    {val.expectedValue || '—'}
+                  <td className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      {formatEnumLabel(val.sourceDocumentType || 'DOC')}
+                      <ArrowRight size={11} />
+                      {formatEnumLabel(val.targetDocumentType || 'CLAIM')}
+                    </span>
+                  </td>
+                  <td className="font-mono text-[12px] font-medium" style={{ color: 'var(--warning-text)' }}>
+                    {formatDisplayText(val.detectedValue) || '—'}
+                  </td>
+                  <td className="font-mono text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                    {formatDisplayText(val.expectedValue) || '—'}
                   </td>
                 </tr>
               );

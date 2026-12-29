@@ -29,6 +29,6 @@ The system comes pre-configured with four demo personas with 1-click login butto
    - Click user avatar in top-right navbar -> Select **"Fraud Investigator"**.
    - Navigate to **"Investigations Hub"** (`/investigations`). View the escalated claim, review SHAP waterfall, and record investigation findings.
 6. **Analytics & Performance:**
-   - Click **"Analytics"** (`/analytics`) to view real-time risk doughnut charts, status bars, and trained ML benchmark metrics (94.2% Accuracy, 0.968 ROC-AUC).
+   - Click **"Analytics"** (`/analytics`) to view real-time risk doughnut charts, status bars, and verified multi-model ML benchmark metrics (XGBoost 95.83% Accuracy / 0.9481 Test ROC-AUC, Random Forest 96.00% Accuracy / 0.9532 5-Fold CV AUC).
 7. **Audit Trail:**
    - Switch to **"System Administrator"** -> Navigate to **"Audit Logs"** (`/audit-logs`) to demonstrate the immutable compliance trail.

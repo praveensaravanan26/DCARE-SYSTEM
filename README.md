@@ -36,9 +36,9 @@
                       v                                       v
 +-------------------------------------+   +-----------------------------------------+
 |     DATABASE & CACHE LAYER          |   |       AI & OCR MICROSERVICE (PORT 8000) |
-| PostgreSQL 16 (Port 5432)           |   | Python 3.11 + FastAPI + Uvicorn         |
-| 11 Tables, 10 FKs, B-Tree Indexes   |   | • pdfplumber & Tesseract OCR Pipeline   |
-| Redis 8 (Port 6379) Token & Cache   |   | • Cross-Document Consistency Engine     |
+| PostgreSQL 16 (Port 5432)           |   | Python 3.11+ + FastAPI + Uvicorn        |
+| 12 Tables, 10 B-Tree Indexes        |   | • pdfplumber & Tesseract OCR Pipeline   |
+| Redis 7/8 (Port 6379) Cache & JWT   |   | • Per-Doc & Cross-Doc Consistency Engine|
 | Disk Storage (/uploaded-documents)  |   | • XGBoost + Random Forest + IsoForest   |
 +-------------------------------------+   | • TreeSHAP Local Explainer Engine       |
                                           +-----------------------------------------+
@@ -56,17 +56,23 @@
 - **Database:** PostgreSQL 16 on port 5432 with `dcare_db` created.
 - **Cache:** Redis on port 6379.
 
-### 2. One-Click Launch Script
+### 2. One-Click Launch Script (Linux / macOS)
 ```bash
-cd /Users/praveensaravanan/Desktop/DCARE_Final_Year_Project
+git clone https://github.com/SABARI-777/DCARE-SYSTEM.git
+cd DCARE-SYSTEM
 ./run-project.sh
+```
+
+### 2b. Full Docker Compose Deployment
+```bash
+docker compose up --build
 ```
 
 ### 3. Individual Service Startup Commands
 ```bash
 # Terminal 1: Python AI Microservice (Port 8000)
 cd ai-service
-export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/opt/libomp/lib
+python3 -m venv venv && ./venv/bin/pip install -r requirements.txt
 ./venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 # Terminal 2: Spring Boot Backend (Port 8080)
@@ -75,7 +81,7 @@ mvn spring-boot:run
 
 # Terminal 3: React Frontend (Port 5173)
 cd frontend
-npm run dev -- --host 0.0.0.0 --port 5173
+npm ci && npm run dev -- --host 0.0.0.0 --port 5173
 ```
 
 ---
@@ -104,13 +110,15 @@ The login page features **1-click login buttons** for all pre-seeded personas:
 ---
 
 ## 📊 Machine Learning Model Evaluation
-Trained and validated on 6,000 synthetic insurance claim records (`datasets/controlled_synthetic_insurance_claims.csv`):
+Trained and validated on 6,000 controlled synthetic insurance claim records (`datasets/controlled_synthetic_insurance_claims.csv`) with overlapping class distributions, legitimate high-value edge cases, 5-fold Stratified Cross-Validation, and a 20% held-out test set (1,200 claims) — see `models/model_metrics.json`:
 
-| Model Architecture | Accuracy | Precision | Recall | F1-Score | ROC-AUC |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **XGBoost Classifier (Primary)** | **94.2%** | **91.5%** | **89.7%** | **0.906** | **0.968** |
-| **Random Forest Ensemble** | 93.1% | 89.4% | 88.0% | 0.887 | 0.954 |
-| **Isolation Forest (Unsupervised)** | 88.5% | — | — | — | 0.892 |
+| Model Architecture | Accuracy | Precision | Recall | F1-Score | Test ROC-AUC | 5-Fold CV AUC |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Logistic Regression (Baseline) | 94.25% | 85.28% | 88.28% | 0.8676 | 0.9457 | 0.9494 |
+| SVM (RBF Baseline) | 95.42% | 90.69% | 87.50% | 0.8907 | 0.9476 | 0.9523 |
+| **Random Forest Ensemble (30% Weight)** | **96.00%** | **91.27%** | **89.84%** | **0.9055** | **0.9471** | **0.9532** |
+| **XGBoost Classifier (70% Primary + TreeSHAP)** | **95.83%** | **91.20%** | **89.06%** | **0.9012** | **0.9481** | **0.9530** |
+| Isolation Forest (Unsupervised Anomaly) | 86.33% | 67.97% | 67.97% | 0.6797 | 0.8837 | — |
 
 ---
 

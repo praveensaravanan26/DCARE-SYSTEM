@@ -8,6 +8,8 @@ import com.dcare.repository.ClaimRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
@@ -16,19 +18,47 @@ import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class AnalyticsService {
 
     private static final Logger log = LoggerFactory.getLogger(AnalyticsService.class);
+    private static final String ANALYTICS_CACHE_KEY = "dcare:analytics:dashboard:v1";
+
     private final ClaimRepository claimRepository;
+    private final RedisTemplate<String, Object> redisTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public AnalyticsService(ClaimRepository claimRepository) {
+    @Value("${dcare.models.dir:../models}")
+    private String modelsDir;
+
+    public AnalyticsService(ClaimRepository claimRepository,
+                            RedisTemplate<String, Object> redisTemplate) {
         this.claimRepository = claimRepository;
+        this.redisTemplate = redisTemplate;
     }
 
+    public void evictAnalyticsCache() {
+        try {
+            redisTemplate.delete(ANALYTICS_CACHE_KEY);
+        } catch (Exception e) {
+            log.debug("Redis unavailable during analytics cache eviction: {}", e.getMessage());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
     public AnalyticsSummaryDTO getAnalyticsSummary() {
+        // 1. Check Redis cache first (graceful fallback if Redis is down)
+        try {
+            Object cached = redisTemplate.opsForValue().get(ANALYTICS_CACHE_KEY);
+            if (cached instanceof String cachedJson && !cachedJson.isBlank()) {
+                return objectMapper.readValue(cachedJson, AnalyticsSummaryDTO.class);
+            }
+        } catch (Exception e) {
+            log.debug("Redis cache miss/unavailable for analytics: {}", e.getMessage());
+        }
+
         List<Claim> allClaims = claimRepository.findAll();
         long totalClaims = allClaims.size();
 
@@ -66,27 +96,9 @@ public class AnalyticsService {
             riskDist.put(r.name(), claimRepository.countByRiskLevel(r));
         }
 
-        Map<String, Object> modelMetrics = new HashMap<>();
-        try {
-            File metricsFile = new File("models/model_metrics.json");
-            if (!metricsFile.exists()) {
-                metricsFile = new File("../models/model_metrics.json");
-            }
-            if (!metricsFile.exists()) {
-                metricsFile = new File("/Users/praveensaravanan/Desktop/DCARE_Final_Year_Project/models/model_metrics.json");
-            }
-            if (metricsFile.exists()) {
-                modelMetrics = objectMapper.readValue(metricsFile, Map.class);
-            } else {
-                modelMetrics.put("xgboost", Map.of("accuracy", 0.942, "precision", 0.915, "recall", 0.897, "f1", 0.906, "roc_auc", 0.968));
-                modelMetrics.put("random_forest", Map.of("accuracy", 0.931, "precision", 0.894, "recall", 0.880, "f1", 0.887, "roc_auc", 0.954));
-                modelMetrics.put("isolation_forest", Map.of("anomaly_detection_rate", 0.885, "contamination", 0.12));
-            }
-        } catch (Exception e) {
-            log.warn("Could not load model_metrics.json", e);
-        }
+        Map<String, Object> modelMetrics = loadModelMetrics();
 
-        return AnalyticsSummaryDTO.builder()
+        AnalyticsSummaryDTO summary = AnalyticsSummaryDTO.builder()
                 .totalClaims(totalClaims)
                 .claimsProcessed(claimsProcessed)
                 .claimsPending(claimsPending)
@@ -98,5 +110,35 @@ public class AnalyticsService {
                 .riskLevelDistribution(riskDist)
                 .modelMetrics(modelMetrics)
                 .build();
+
+        // 2. Store in Redis for 60 seconds
+        try {
+            String json = objectMapper.writeValueAsString(summary);
+            redisTemplate.opsForValue().set(ANALYTICS_CACHE_KEY, json, 60, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            log.debug("Redis unavailable while caching analytics summary: {}", e.getMessage());
+        }
+
+        return summary;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> loadModelMetrics() {
+        List<File> candidates = List.of(
+                new File(modelsDir, "model_metrics.json"),
+                new File("models/model_metrics.json"),
+                new File("../models/model_metrics.json")
+        );
+        for (File f : candidates) {
+            if (f.exists() && f.isFile()) {
+                try {
+                    return objectMapper.readValue(f, Map.class);
+                } catch (Exception e) {
+                    log.warn("Failed to parse {}: {}", f.getAbsolutePath(), e.getMessage());
+                }
+            }
+        }
+        log.warn("model_metrics.json not found in configured models directory: {}", modelsDir);
+        return new HashMap<>();
     }
 }

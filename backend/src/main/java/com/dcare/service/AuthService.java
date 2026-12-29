@@ -18,16 +18,36 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
+    private final TokenBlacklistService tokenBlacklistService;
     private final AuditService auditService;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider tokenProvider,
+                       TokenBlacklistService tokenBlacklistService,
                        AuditService auditService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenProvider = tokenProvider;
+        this.tokenBlacklistService = tokenBlacklistService;
         this.auditService = auditService;
+    }
+
+    public void logout(String token, String email) {
+        if (token != null && !token.isBlank()) {
+            long remainingMs = tokenProvider.getRemainingValidityMs(token);
+            tokenBlacklistService.revokeToken(token, remainingMs);
+        }
+        User user = email != null ? userRepository.findByEmail(email).orElse(null) : null;
+        auditService.logAction(
+                user != null ? user.getId() : null,
+                email != null ? email : "unknown",
+                "LOGOUT",
+                "USER",
+                user != null ? user.getId().toString() : "session",
+                "User signed out and JWT token revoked via Redis blacklist.",
+                null
+        );
     }
 
     public AuthResponse login(AuthRequest request) {

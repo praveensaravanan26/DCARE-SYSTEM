@@ -5,8 +5,13 @@ DCARE includes an automated integration testing script testing all 4 benchmark s
 
 ### Test Execution Commands:
 ```bash
-# Run automated verification suite
-cd /Users/praveensaravanan/Desktop/DCARE_Final_Year_Project
+# 1. AI Service unit & API tests
+./ai-service/venv/bin/pytest -v ai-service/tests/test_ai_service.py
+
+# 2. Spring Boot backend JUnit 5 security & service tests
+cd backend && mvn test && cd ..
+
+# 3. End-to-End workflow & RBAC verification suite (against running stack)
 ./ai-service/venv/bin/python scripts/verify_e2e_workflow.py
 ```
 

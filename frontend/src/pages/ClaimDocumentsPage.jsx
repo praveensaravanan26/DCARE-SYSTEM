@@ -2,34 +2,38 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import {
-  Upload,
-  FileText,
-  CheckCircle,
-  Clock,
-  Edit2,
-  RefreshCw,
-  ExternalLink,
-  ShieldAlert,
-  ArrowRight
-} from 'lucide-react';
+import { useToast } from '../context/ToastContext';
+import { ClaimStepper } from '../components/ClaimStepper';
+import { CustomSelect } from '../components/CustomSelect';
+import { AiProcessingOverlay, SkeletonTable } from '../components/LoadingStates';
+
+const DOC_TYPE_OPTIONS = [
+  { value: 'CLAIM_FORM', label: 'Claim Form' },
+  { value: 'ACCIDENT_REPORT', label: 'Police / Accident Report' },
+  { value: 'REPAIR_INVOICE', label: 'Repair Invoice' },
+  { value: 'POLICY_DOCUMENT', label: 'Policy Document' },
+  { value: 'REPAIR_ESTIMATE', label: 'Repair Estimate' },
+  { value: 'DRIVING_LICENSE', label: 'Driving License' },
+  { value: 'VEHICLE_RC', label: 'Vehicle Registration (RC)' },
+  { value: 'OTHER', label: 'Other' }
+];
+import { formatDate, formatDisplayText, formatCurrency, formatEnumLabel } from '../utils/dateFormat';
+import { Upload, Edit2, RefreshCw, ExternalLink, ArrowRight, ArrowLeft } from 'lucide-react';
 
 export const ClaimDocumentsPage = () => {
   const { id } = useParams();
   const { canReview } = useAuth();
+  const toast = useToast();
 
   const [claim, setClaim] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [extractedFields, setExtractedFields] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Upload State
   const [selectedFile, setSelectedFile] = useState(null);
   const [docType, setDocType] = useState('CLAIM_FORM');
   const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState('');
 
-  // Correction Modal State
   const [editingField, setEditingField] = useState(null);
   const [correctedValue, setCorrectedValue] = useState('');
   const [correcting, setCorrecting] = useState(false);
@@ -49,8 +53,6 @@ export const ClaimDocumentsPage = () => {
       setClaim(claimData);
       setDocuments(docsData || []);
       setExtractedFields(fieldsData || []);
-    } catch (err) {
-      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -59,15 +61,14 @@ export const ClaimDocumentsPage = () => {
   const handleFileUpload = async (e) => {
     e.preventDefault();
     if (!selectedFile) return;
-    setUploadError('');
     setUploading(true);
-
     try {
       await api.uploadDocument(id, docType, selectedFile);
       setSelectedFile(null);
       await loadAll();
+      toast.success('Document uploaded and text extracted.');
     } catch (err) {
-      setUploadError(err.message || 'File upload failed.');
+      toast.error(err.message || 'Upload failed.');
     } finally {
       setUploading(false);
     }
@@ -77,291 +78,218 @@ export const ClaimDocumentsPage = () => {
     e.preventDefault();
     if (!editingField || !correctedValue.trim()) return;
     setCorrecting(true);
-
     try {
       await api.correctField(id, editingField.fieldName, correctedValue, '', editingField.id);
       setEditingField(null);
       setCorrectedValue('');
       await loadAll();
+      toast.success('Field updated.');
     } catch (err) {
-      alert('Correction failed: ' + err.message);
+      toast.error(err.message || 'Update failed.');
     } finally {
       setCorrecting(false);
     }
   };
 
   return (
-    <div className="page-wrapper space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+    <div className="page-wrapper">
+      <AiProcessingOverlay visible={uploading} title="Uploading & Reading Document" />
+
+      <header className="yrp-header">
         <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight font-heading">
-            Document Intelligence & OCR Workspace
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Claim #{claim?.claimNumber} • Ingest documents, trigger OCR, verify provenance, and inspect extracted entities.
-          </p>
+          <div className="flex items-center gap-2.5">
+            <Link to={`/claims/${id}`} className="p-1.5 rounded-lg border transition" style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }} title="Back to Claim">
+              <ArrowLeft size={15} />
+            </Link>
+            <h1 className="yrp-header__title">Documents — {claim?.claimNumber || ''}</h1>
+          </div>
+          <p className="yrp-header__sub pl-9">Upload claim forms, police reports, or repair invoices (PDF, PNG, JPG).</p>
         </div>
 
-        <div className="flex items-center gap-3">
+        {canReview && (
           <Link to={`/claims/${id}/risk`} className="dcare-btn-primary">
-            <ShieldAlert size={14} />
-            <span>Proceed to Risk Hub</span>
+            <span>Risk &amp; Decision</span>
             <ArrowRight size={14} />
           </Link>
-        </div>
-      </div>
-
-      {/* Upload Box */}
-      <div className="dcare-card p-6">
-        <h3 className="font-heading font-semibold text-base text-white mb-2">
-          Upload Supporting Insurance Document
-        </h3>
-        <p className="text-xs text-slate-400 mb-4">
-          Supported formats: PDF, PNG, JPG, JPEG (Max 25MB). Server computes SHA-256 cryptographic hash and extracts structured entities.
-        </p>
-
-        {uploadError && (
-          <div className="mb-4 p-3 rounded-lg bg-red-950/40 border border-red-800 text-red-300 text-xs">
-            {uploadError}
-          </div>
         )}
+      </header>
 
-        <form onSubmit={handleFileUpload} className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Document Classification Type *
-            </label>
-            <select
-              value={docType}
-              onChange={(e) => setDocType(e.target.value)}
-              className="dcare-select"
-            >
-              <option value="CLAIM_FORM">Claim Notification Form</option>
-              <option value="ACCIDENT_REPORT">Police / Accident FIR Report</option>
-              <option value="REPAIR_INVOICE">Repair & Parts Tax Invoice</option>
-              <option value="POLICY_DOCUMENT">Insurance Policy Schedule</option>
-              <option value="REPAIR_ESTIMATE">Repair Estimate / Quotation</option>
-              <option value="DRIVING_LICENSE">Driving License (DL)</option>
-              <option value="VEHICLE_RC">Vehicle Registration (RC)</option>
-              <option value="OTHER">Other Supporting Document</option>
-            </select>
-          </div>
+      <ClaimStepper claimId={id} activeStep="documents" docCount={documents.length} riskScore={claim?.riskScore} />
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Select File *
-            </label>
-            <input
-              type="file"
-              required
-              accept=".pdf,.png,.jpg,.jpeg"
-              onChange={(e) => setSelectedFile(e.target.files[0])}
-              className="dcare-input text-xs"
-            />
-          </div>
+      {/* Upload Bar */}
+      <form onSubmit={handleFileUpload} className="dcare-card grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-end">
+        <div>
+          <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+            Document Type
+          </label>
+          <CustomSelect value={docType} onChange={setDocType} options={DOC_TYPE_OPTIONS} />
+        </div>
 
-          <button
-            type="submit"
-            disabled={uploading || !selectedFile}
-            className="dcare-btn-primary justify-center py-2.5"
-          >
-            <Upload size={14} className={uploading ? 'animate-spin' : ''} />
-            <span>{uploading ? 'Uploading & Processing OCR...' : 'Upload & Process OCR'}</span>
-          </button>
-        </form>
-      </div>
+        <div>
+          <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+            File (Max 25 MB)
+          </label>
+          <input
+            type="file"
+            required
+            accept=".pdf,.png,.jpg,.jpeg"
+            onChange={(e) => setSelectedFile(e.target.files[0])}
+            className="dcare-input text-[12.5px] py-1.5"
+          />
+        </div>
 
-      {/* Uploaded Documents List */}
-      <div className="dcare-card overflow-hidden">
-        <div className="p-4 border-b border-slate-800 flex justify-between items-center">
-          <h3 className="font-heading font-semibold text-base text-white">
-            Ingested Documents ({documents.length})
-          </h3>
-          <button onClick={loadAll} className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1">
-            <RefreshCw size={12} /> Refresh
+        <button type="submit" disabled={uploading || !selectedFile} className="dcare-btn-primary justify-center">
+          <Upload size={14} />
+          <span>{uploading ? 'Processing…' : 'Upload & Extract'}</span>
+        </button>
+      </form>
+
+      {/* Uploaded Files Table */}
+      <div className="dcare-card p-0 overflow-hidden">
+        <div className="px-5 py-3.5 border-b flex justify-between items-center" style={{ borderColor: 'var(--border-subtle)' }}>
+          <h2 className="font-heading font-semibold text-[15px]">Uploaded Files ({documents.length})</h2>
+          <button type="button" onClick={loadAll} className="dcare-btn-secondary py-1 px-2.5 text-[12px]">
+            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="dcare-table">
-            <thead>
-              <tr>
-                <th>Document Type</th>
-                <th>Original Filename</th>
-                <th>File Hash (SHA-256)</th>
-                <th>Size</th>
-                <th>OCR Status</th>
-                <th>Uploaded At</th>
-                <th>File</th>
-              </tr>
-            </thead>
-            <tbody>
-              {documents.length === 0 ? (
+        {loading ? (
+          <SkeletonTable rows={3} />
+        ) : documents.length === 0 ? (
+          <div className="p-6">
+            <div className="yrp-empty text-[13px]">
+              <strong style={{ color: 'var(--text-primary)' }}>No documents uploaded</strong>
+              <span>Upload a claim form, accident report, or repair invoice above.</span>
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="dcare-table">
+              <thead>
                 <tr>
-                  <td colSpan={7} className="text-center text-slate-500 py-8">
-                    No documents uploaded yet. Upload claim form, police FIR, or invoice above.
-                  </td>
+                  <th>Type</th>
+                  <th>Filename</th>
+                  <th>SHA-256</th>
+                  <th className="text-right">Size</th>
+                  <th>OCR</th>
+                  <th>Uploaded</th>
+                  <th className="text-right">File</th>
                 </tr>
-              ) : (
-                documents.map((d) => (
+              </thead>
+              <tbody>
+                {documents.map((d) => (
                   <tr key={d.id}>
-                    <td className="font-semibold text-slate-200">
-                      {d.documentType}
+                    <td className="font-medium">{formatEnumLabel(d.documentType)}</td>
+                    <td className="font-mono text-[12px]">{d.originalFilename}</td>
+                    <td className="font-mono text-[11.5px]" style={{ color: 'var(--text-muted)' }} title={d.fileHashSha256}>
+                      {d.fileHashSha256?.substring(0, 12)}…
                     </td>
-                    <td className="text-slate-300 font-mono text-xs">
-                      {d.originalFilename}
-                    </td>
-                    <td className="font-mono text-xs text-slate-400 truncate max-w-[140px]" title={d.fileHashSha256}>
-                      {d.fileHashSha256?.substring(0, 16)}...
-                    </td>
-                    <td className="text-xs text-slate-400">
+                    <td className="text-right tabular-nums text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
                       {(Number(d.fileSize) / 1024).toFixed(1)} KB
                     </td>
                     <td>
-                      <span className={`badge ${d.ocrStatus === 'COMPLETED' ? 'badge-low' : 'badge-medium'}`}>
-                        {d.ocrStatus === 'COMPLETED' ? <CheckCircle size={12} /> : <Clock size={12} />}
-                        {d.ocrStatus}
+                      <span className={`badge ${d.ocrStatus === 'COMPLETED' ? 'badge-low' : d.ocrStatus === 'FAILED' ? 'badge-critical' : 'badge-medium'}`}>
+                        {formatEnumLabel(d.ocrStatus)}
                       </span>
                     </td>
-                    <td className="text-xs text-slate-400">
-                      {new Date(d.createdAt).toLocaleDateString()}
-                    </td>
-                    <td>
-                      <a
-                        href={api.getDocumentDownloadUrl(d.id)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs transition"
-                        title="Open document"
-                      >
-                        <ExternalLink size={12} />
-                        <span>View</span>
-                      </a>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Extracted Structured Fields Table */}
-      <div className="dcare-card overflow-hidden">
-        <div className="p-4 border-b border-slate-800 flex justify-between items-center">
-          <div>
-            <h3 className="font-heading font-semibold text-base text-white">
-              Normalized Structured Entities & Provenance
-            </h3>
-            <p className="text-xs text-slate-400">
-              Fields parsed via regex, heuristic rules, and OCR intelligence. Authorized reviewers may edit values.
-            </p>
-          </div>
-          <span className="text-xs px-2.5 py-1 rounded bg-slate-800 text-slate-300 font-mono font-semibold">
-            {extractedFields.length} Extracted Fields
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="dcare-table">
-            <thead>
-              <tr>
-                <th>Source Doc</th>
-                <th>Field Name</th>
-                <th>Normalized Value</th>
-                <th>Confidence</th>
-                <th>Provenance Source</th>
-                <th>Verified</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {extractedFields.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center text-slate-500 py-8">
-                    No fields extracted yet. Upload files to extract structured entities.
-                  </td>
-                </tr>
-              ) : (
-                extractedFields.map((f) => {
-                  const sourceDoc = documents.find((d) => d.id === f.documentId);
-                  return (
-                  <tr key={f.id}>
-                    <td className="text-xs font-mono text-slate-400">
-                      {sourceDoc?.documentType || 'CLAIM'}
-                    </td>
-                    <td className="font-semibold text-slate-200">
-                      {f.fieldName}
-                    </td>
-                    <td className="font-mono text-xs font-bold text-amber-300">
-                      {f.normalizedValue}
-                    </td>
-                    <td className="text-xs text-slate-300 font-mono">
-                      {(Number(f.confidenceScore || 1.0) * 100).toFixed(0)}%
-                    </td>
-                    <td>
-                      <span className={`badge ${
-                        f.provenance === 'MANUAL_CORRECTION' ? 'badge-high' :
-                        f.provenance === 'SYSTEM_INFERENCE' ? 'badge-medium' : 'badge-info'
-                      }`}>
-                        {f.provenance}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={`text-xs font-semibold ${f.isVerified ? 'text-emerald-400' : 'text-slate-500'}`}>
-                        {f.isVerified ? 'Yes' : 'Auto'}
-                      </span>
-                    </td>
-                    <td>
+                    <td className="tabular-nums whitespace-nowrap">{formatDate(d.createdAt)}</td>
+                    <td className="text-right">
                       <button
-                        onClick={() => {
-                          setEditingField(f);
-                          setCorrectedValue(f.normalizedValue);
-                        }}
-                        className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
-                        title="Correct Field Value"
+                        type="button"
+                        onClick={() => api.openDocument(d.id).catch((err) => toast.error(err.message))}
+                        className="dcare-btn-secondary py-1 px-2.5 text-[12px]"
                       >
-                        <Edit2 size={13} />
+                        <ExternalLink size={12} /> View
                       </button>
                     </td>
                   </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {/* Field Correction Modal */}
+      {/* Extracted Fields Table */}
+      <div className="dcare-card p-0 overflow-hidden">
+        <div className="px-5 py-3.5 border-b flex justify-between items-center" style={{ borderColor: 'var(--border-subtle)' }}>
+          <h2 className="font-heading font-semibold text-[15px]">Extracted Details ({extractedFields.length})</h2>
+        </div>
+
+        {extractedFields.length === 0 ? (
+          <div className="p-6 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
+            Extracted fields appear automatically after uploading a document.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="dcare-table">
+              <thead>
+                <tr>
+                  <th>Document</th>
+                  <th>Field</th>
+                  <th>Value</th>
+                  <th>Source</th>
+                  {canReview && <th className="text-right">Edit</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {extractedFields.map((f) => {
+                  const sourceDoc = documents.find((d) => d.id === f.documentId);
+                  return (
+                    <tr key={f.id}>
+                      <td className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
+                        {formatEnumLabel(sourceDoc?.documentType || 'CLAIM')}
+                      </td>
+                      <td className="font-medium">{formatEnumLabel(f.fieldName)}</td>
+                      <td className="font-mono text-[12.5px] font-semibold">
+                        {(f.fieldName === 'invoice_amount' || f.fieldName === 'claimed_amount') && Number.isFinite(Number(f.normalizedValue))
+                          ? formatCurrency(f.normalizedValue)
+                          : formatDisplayText(f.normalizedValue)}
+                      </td>
+                      <td>
+                        <span className={`badge ${f.provenance === 'MANUAL_CORRECTION' ? 'badge-high' : 'badge-info'}`}>
+                          {f.provenance === 'MANUAL_CORRECTION' ? 'Corrected' : 'OCR'}
+                        </span>
+                      </td>
+                      {canReview && (
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingField(f);
+                              setCorrectedValue(f.normalizedValue);
+                            }}
+                            className="dcare-btn-secondary py-1 px-2 text-[12px]"
+                            title="Edit value"
+                          >
+                            <Edit2 size={12} />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Edit Field Modal */}
       {editingField && (
         <div className="modal-overlay">
           <div className="modal-card p-6">
-            <h3 className="font-heading font-bold text-lg text-white mb-2">
-              Manual Field Correction
-            </h3>
-            <p className="text-xs text-slate-400 mb-4">
-              Update extracted field value. The provenance tag will be updated to <span className="font-mono text-orange-400">MANUAL_CORRECTION</span> and logged in the audit trail.
+            <h3 className="font-heading font-bold text-[17px] mb-1">Edit Extracted Value</h3>
+            <p className="text-[12.5px] mb-4" style={{ color: 'var(--text-muted)' }}>
+              Changes are saved to the audit log and used on the next risk check.
             </p>
-
             <form onSubmit={handleFieldCorrection} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Field Key
-                </label>
-                <input
-                  type="text"
-                  disabled
-                  value={editingField.fieldName}
-                  className="dcare-input bg-slate-900 opacity-70"
-                />
+                <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Field</label>
+                <input type="text" disabled value={formatEnumLabel(editingField.fieldName)} className="dcare-input opacity-70" />
               </div>
-
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Corrected Value *
-                </label>
+                <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Corrected Value *</label>
                 <input
                   type="text"
                   required
@@ -370,21 +298,10 @@ export const ClaimDocumentsPage = () => {
                   className="dcare-input font-mono"
                 />
               </div>
-
-              <div className="pt-4 border-t border-slate-800 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setEditingField(null)}
-                  className="dcare-btn-secondary"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={correcting}
-                  className="dcare-btn-primary"
-                >
-                  {correcting ? 'Saving...' : 'Save & Record in Audit Log'}
+              <div className="pt-3 border-t flex justify-end gap-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                <button type="button" onClick={() => setEditingField(null)} className="dcare-btn-secondary">Cancel</button>
+                <button type="submit" disabled={correcting} className="dcare-btn-primary">
+                  {correcting ? 'Saving…' : 'Save Change'}
                 </button>
               </div>
             </form>

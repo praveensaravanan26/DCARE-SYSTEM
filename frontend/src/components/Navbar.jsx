@@ -1,67 +1,111 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Shield, User, LogOut } from 'lucide-react';
+import { useToast } from '../context/ToastContext';
+import { ThemeSwitcher } from './ThemeSwitcher';
+import { Shield, LogOut, Menu, Clock } from 'lucide-react';
 
-export const Navbar = () => {
-  const { user, logout } = useAuth();
+const formatTimer = (sec) => {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
 
-  const getRoleBadge = (role) => {
-    switch (role) {
-      case 'ROLE_ADMIN':
-        return { label: 'System Admin', bg: 'bg-purple-950/80 text-purple-300 border-purple-800' };
-      case 'ROLE_CLAIM_OFFICER':
-        return { label: 'Claim Officer', bg: 'bg-blue-950/80 text-blue-300 border-blue-800' };
-      case 'ROLE_FRAUD_INVESTIGATOR':
-        return { label: 'Fraud Investigator', bg: 'bg-orange-950/80 text-orange-300 border-orange-800' };
-      default:
-        return { label: 'Policyholder', bg: 'bg-emerald-950/80 text-emerald-300 border-emerald-800' };
-    }
+export const Navbar = ({ onToggleMenu }) => {
+  const { user, logout, isDemo, demoRemainingSec } = useAuth();
+  const toast = useToast();
+
+  const roleLabel = {
+    ROLE_ADMIN: 'Admin',
+    ROLE_CLAIM_OFFICER: 'Claim Officer',
+    ROLE_FRAUD_INVESTIGATOR: 'Investigator',
+    ROLE_CUSTOMER: 'Policyholder'
+  }[user?.role] || 'User';
+
+  const handleLogout = async () => {
+    await logout();
+    toast.info('Signed out.');
   };
 
-  const badge = getRoleBadge(user?.role);
+  const expiringSoon = isDemo && demoRemainingSec <= 120;
 
   return (
-    <header className="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-6 py-3.5 flex items-center justify-between sticky top-0 z-30 shadow-md">
-      <div className="flex items-center gap-3.5">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/25">
-          <Shield size={20} className="text-white" />
-        </div>
-        <div>
-          <div className="font-heading font-bold text-lg text-white tracking-tight flex items-center gap-2">
-            DCARE
-            <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-blue-950 text-blue-400 border border-blue-800/40">
-              Enterprise Suite
-            </span>
+    <header className="dcare-navbar h-14 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
+      <div className="flex items-center gap-3 min-w-0">
+        <button
+          type="button"
+          onClick={onToggleMenu}
+          className="lg:hidden p-1.5 rounded-lg border transition"
+          style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
+          aria-label="Open menu"
+        >
+          <Menu size={18} />
+        </button>
+
+        <Link to="/dashboard" className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg dcare-brand-badge flex items-center justify-center shrink-0">
+            <Shield size={16} />
           </div>
-          <div className="text-[11px] text-slate-400 hidden sm:block">
-            Document-Centric Automated Risk Evaluation Platform
+          <div className="leading-tight truncate">
+            <div className="font-heading font-bold text-[15px]" style={{ color: 'var(--text-primary)' }}>
+              DCARE
+            </div>
+            <div className="text-[11px] hidden sm:block" style={{ color: 'var(--text-muted)' }}>
+              Claims &amp; Risk Suite
+            </div>
           </div>
-        </div>
+        </Link>
       </div>
 
-      <div className="flex items-center gap-4">
-        {/* User Identity Info */}
-        <div className="flex items-center gap-3">
-          <div className="hidden sm:block text-right">
-            <div className="text-xs font-bold text-slate-100 flex items-center justify-end gap-2">
-              <span>{user?.fullName}</span>
-              <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border ${badge.bg}`}>
-                {badge.label}
-              </span>
+      <div className="flex items-center gap-2.5">
+        {isDemo && (
+          <div
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-semibold tabular-nums border"
+            style={{
+              backgroundColor: expiringSoon ? 'var(--danger-soft)' : 'var(--warning-soft)',
+              color: expiringSoon ? 'var(--danger-text)' : 'var(--warning-text)',
+              borderColor: 'var(--border-card)'
+            }}
+            title="Browser-only demo sandbox. Auto-clears in 15 minutes without touching the server database."
+          >
+            <Clock size={12} />
+            <span>Demo · {formatTimer(demoRemainingSec)}</span>
+          </div>
+        )}
+
+        <ThemeSwitcher />
+
+        <div className="h-5 w-px hidden sm:block" style={{ backgroundColor: 'var(--border-card)' }} />
+
+        <div className="flex items-center gap-2.5">
+          <div className="hidden md:block text-right leading-tight">
+            <div className="text-[12.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+              {user?.fullName}
             </div>
-            <div className="text-[11px] text-slate-400 font-mono mt-0.5">{user?.email}</div>
+            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {roleLabel}
+            </div>
           </div>
 
-          <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300 font-bold text-xs">
+          <div
+            className="w-8 h-8 rounded-full flex items-center justify-center font-semibold text-xs border shrink-0"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-card)',
+              color: 'var(--text-primary)'
+            }}
+          >
             {user?.fullName?.charAt(0) || 'U'}
           </div>
 
           <button
-            onClick={logout}
-            title="Sign Out"
-            className="p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-950/30 transition border border-transparent hover:border-red-900/40"
+            type="button"
+            onClick={handleLogout}
+            title={isDemo ? 'End demo & clear browser data' : 'Sign out'}
+            className="p-2 rounded-lg transition hover:bg-rose-500/10"
+            style={{ color: 'var(--text-muted)' }}
           >
-            <LogOut size={16} />
+            <LogOut size={15} />
           </button>
         </div>
       </div>

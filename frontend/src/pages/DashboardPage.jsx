@@ -1,489 +1,572 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { api } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
+import { AnimatedCounter, SkeletonDashboard } from '../components/LoadingStates';
+import { formatDate, formatDateTime, formatCurrency, formatEnumLabel, formatDisplayText } from '../utils/dateFormat';
 import {
-  FileText,
-  AlertTriangle,
-  Clock,
-  ShieldCheck,
   ArrowRight,
-  PlusCircle,
-  FileSpreadsheet,
+  Plus,
   ShieldAlert,
-  BarChart3,
   UserCheck,
-  CheckCircle2,
-  AlertCircle,
-  TrendingUp,
-  FileSearch,
+  UserX,
+  ScrollText,
   Users
 } from 'lucide-react';
 
 export const DashboardPage = () => {
+  const navigate = useNavigate();
+  const toast = useToast();
   const { user, isCustomer, isOfficer, isInvestigator, isAdmin } = useAuth();
+
   const [claims, setClaims] = useState([]);
   const [policies, setPolicies] = useState([]);
+  const [users, setUsers] = useState([]);
   const [pendingApprovals, setPendingApprovals] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     loadDashboardData();
-  }, [user]);
+  }, [user?.role, user?.userId]);
 
   const loadDashboardData = async () => {
     setLoading(true);
     try {
-      const [claimsData, policiesData] = await Promise.all([
-        api.getClaims().catch(() => []),
-        api.getPolicies().catch(() => [])
-      ]);
-      setClaims(claimsData || []);
-      setPolicies(policiesData || []);
-
-      if (user?.role === 'ROLE_ADMIN') {
-        const pending = await api.getPendingApprovals().catch(() => []);
-        setPendingApprovals(pending || []);
+      if (isAdmin) {
+        const [claimsData, usersData, pendingData, logsData] = await Promise.all([
+          api.getClaims().catch(() => []),
+          api.getUsers().catch(() => []),
+          api.getPendingApprovals().catch(() => []),
+          api.getAuditLogs().catch(() => [])
+        ]);
+        setClaims(claimsData || []);
+        setUsers(usersData || []);
+        setPendingApprovals(pendingData || []);
+        setAuditLogs(logsData || []);
+      } else if (isCustomer) {
+        const [claimsData, policiesData] = await Promise.all([
+          api.getClaims().catch(() => []),
+          api.getPolicies().catch(() => [])
+        ]);
+        setClaims(claimsData || []);
+        setPolicies(policiesData || []);
+      } else {
+        const claimsData = await api.getClaims().catch(() => []);
+        setClaims(claimsData || []);
       }
-    } catch (err) {
-      console.error('Failed to load dashboard:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const pendingReview = claims.filter((c) =>
-    ['SUBMITTED', 'DOCUMENT_PROCESSING', 'VALIDATION_REQUIRED', 'RISK_ASSESSED', 'ENHANCED_REVIEW', 'INVESTIGATION'].includes(c.status)
-  );
-  const activePolicy = policies[0] || null;
-  const highRiskClaims = claims.filter((c) => c.riskLevel === 'HIGH' || c.riskLevel === 'CRITICAL');
-  const approvedClaims = claims.filter((c) => c.status === 'APPROVED');
-  const totalSettledValue = approvedClaims.reduce((acc, c) => acc + (Number(c.claimedAmount) || 0), 0);
-
-  const getRoleTitle = () => {
-    switch (user?.role) {
-      case 'ROLE_CLAIM_OFFICER':
-        return 'Claim Review Officer Console';
-      case 'ROLE_FRAUD_INVESTIGATOR':
-        return 'Special Investigation Unit (SIU) Portal';
-      case 'ROLE_ADMIN':
-        return 'Executive Administration Dashboard';
-      case 'ROLE_CUSTOMER':
-      default:
-        return 'Policyholder Self-Service Portal';
+  const handleQuickApprove = async (userId, name) => {
+    try {
+      await api.approveUser(userId);
+      toast.success(`Approved ${name}.`);
+      loadDashboardData();
+    } catch (err) {
+      toast.error(err.message || 'Approval failed.');
     }
   };
 
-  return (
-    <div className="page-wrapper space-y-6">
-      {/* Welcome Banner */}
-      <div className="bg-gradient-to-r from-blue-900/30 via-slate-900 to-indigo-900/20 border border-slate-800 rounded-2xl p-6 relative overflow-hidden">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 relative z-10">
+  const handleQuickReject = async (userId, name) => {
+    try {
+      await api.rejectUser(userId);
+      toast.info(`Rejected ${name}.`);
+      loadDashboardData();
+    } catch (err) {
+      toast.error(err.message || 'Rejection failed.');
+    }
+  };
+
+  if (loading) {
+    return <SkeletonDashboard />;
+  }
+
+  // =========================================================================
+  // 1. SYSTEM ADMIN CONSOLE
+  // =========================================================================
+  if (isAdmin) {
+    return (
+      <div className="page-wrapper">
+        <header className="yrp-header">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-xs font-mono font-bold text-blue-400 bg-blue-950/80 px-2.5 py-0.5 rounded-full border border-blue-800/50">
-                {user?.role?.replace('ROLE_', '')}
-              </span>
-              <span className="text-xs text-slate-400">Enterprise Workspace</span>
+            <h1 className="yrp-header__title">Admin Console</h1>
+            <p className="yrp-header__sub">User access control, staff approvals, and system audit activity.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link to="/audit-logs" className="dcare-btn-secondary">
+              <ScrollText size={14} />
+              <span>Audit Trail</span>
+            </Link>
+            <Link to="/admin" className="dcare-btn-primary">
+              <Users size={14} />
+              <span>Users &amp; Access</span>
+            </Link>
+          </div>
+        </header>
+
+        <section className="yrp-kpis">
+          <div className="yrp-kpi animate-stagger-1">
+            <span className="yrp-kpi__label">Total Accounts</span>
+            <strong className="yrp-kpi__value"><AnimatedCounter value={users.length} /></strong>
+          </div>
+          <div className="yrp-kpi animate-stagger-2">
+            <span className="yrp-kpi__label">Pending Approvals</span>
+            <strong className="yrp-kpi__value" style={{ color: pendingApprovals.length > 0 ? 'var(--warning-text)' : 'var(--success-text)' }}>
+              <AnimatedCounter value={pendingApprovals.length} />
+            </strong>
+          </div>
+          <div className="yrp-kpi animate-stagger-3">
+            <span className="yrp-kpi__label">Total Claims</span>
+            <strong className="yrp-kpi__value"><AnimatedCounter value={claims.length} /></strong>
+          </div>
+          <div className="yrp-kpi yrp-kpi--accent animate-stagger-4">
+            <span className="yrp-kpi__label">Audit Events</span>
+            <strong className="yrp-kpi__value"><AnimatedCounter value={auditLogs.length} /></strong>
+          </div>
+        </section>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Pending Staff Approvals */}
+          <div className="dcare-card p-0 overflow-hidden">
+            <div className="px-5 py-3.5 border-b flex justify-between items-center" style={{ borderColor: 'var(--border-subtle)' }}>
+              <h2 className="font-heading font-semibold text-[15px]">Pending Staff Approvals</h2>
+              <Link to="/admin" className="text-[12.5px] font-semibold inline-flex items-center gap-1" style={{ color: 'var(--accent-text)' }}>
+                Manage <ArrowRight size={13} />
+              </Link>
             </div>
-            <h1 className="text-2xl font-bold text-white font-heading">
-              Welcome back, {user?.fullName || 'User'}
-            </h1>
-            <p className="text-xs text-slate-400 mt-1 max-w-xl">
-              {getRoleTitle()} — Real-time automated document OCR intelligence, cross-validation, and explainable risk evaluation.
-            </p>
+            {pendingApprovals.length === 0 ? (
+              <div className="px-5 py-8 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                All staff accounts are approved.
+              </div>
+            ) : (
+              <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                {pendingApprovals.map((req) => (
+                  <div key={req.id} className="px-5 py-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[13.5px] truncate">{req.fullName}</div>
+                      <div className="text-[12px] truncate" style={{ color: 'var(--text-muted)' }}>
+                        {req.email} &bull; {formatEnumLabel(req.role?.replace('ROLE_', ''))}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button type="button" onClick={() => handleQuickApprove(req.id, req.fullName)} className="dcare-btn-primary py-1.5 px-2.5 text-[12px]">
+                        <UserCheck size={13} /> Approve
+                      </button>
+                      <button type="button" onClick={() => handleQuickReject(req.id, req.fullName)} className="dcare-btn-secondary py-1.5 px-2.5 text-[12px]">
+                        <UserX size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-3">
-            <Link
-              to="/claims/new"
-              className="dcare-btn-primary py-2 px-4 text-xs font-bold shadow-lg shadow-blue-600/30"
-            >
-              <PlusCircle size={15} />
-              Submit Claim
-            </Link>
-            <Link
-              to="/claims"
-              className="dcare-btn-secondary py-2 px-4 text-xs font-semibold"
-            >
-              <FileSpreadsheet size={15} />
-              View Registry
-            </Link>
+          {/* Recent Audit Activity */}
+          <div className="dcare-card p-0 overflow-hidden">
+            <div className="px-5 py-3.5 border-b flex justify-between items-center" style={{ borderColor: 'var(--border-subtle)' }}>
+              <h2 className="font-heading font-semibold text-[15px]">Recent Audit Activity (IST)</h2>
+              <Link to="/audit-logs" className="text-[12.5px] font-semibold inline-flex items-center gap-1" style={{ color: 'var(--accent-text)' }}>
+                View all <ArrowRight size={13} />
+              </Link>
+            </div>
+            {auditLogs.length === 0 ? (
+              <div className="px-5 py-8 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                No audit events recorded yet.
+              </div>
+            ) : (
+              <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                {auditLogs.slice(0, 6).map((log) => (
+                  <div key={log.id} className="px-5 py-3 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="badge badge-info">{formatEnumLabel(log.action)}</span>
+                        <span className="text-[12px] font-medium truncate">{log.userEmail}</span>
+                      </div>
+                      <p className="text-[12px] mt-1 truncate" style={{ color: 'var(--text-secondary)' }}>
+                        {formatDisplayText(log.description)}
+                      </p>
+                    </div>
+                    <span className="text-[11px] tabular-nums whitespace-nowrap shrink-0" style={{ color: 'var(--text-muted)' }}>
+                      {formatDateTime(log.createdAt)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
+    );
+  }
 
-      {/* Admin Quick Alert: Pending Clearances */}
-      {isAdmin && pendingApprovals.length > 0 && (
-        <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
-              <Users size={20} />
-            </div>
-            <div>
-              <div className="font-bold text-amber-300 text-sm">
-                {pendingApprovals.length} Staff Clearance {pendingApprovals.length === 1 ? 'Application' : 'Applications'} Pending Review
-              </div>
-              <div className="text-xs text-amber-400/80 mt-0.5">
-                New staff accounts (Claim Officers / Investigators) require administrator authorization to access the system.
-              </div>
-            </div>
+  // =========================================================================
+  // 2. FRAUD INVESTIGATOR (SIU) DESK
+  // =========================================================================
+  if (isInvestigator) {
+    const flagged = claims
+      .filter(
+        (c) =>
+          c.riskLevel === 'HIGH' ||
+          c.riskLevel === 'CRITICAL' ||
+          c.riskLevel === 'MEDIUM' ||
+          c.status === 'INVESTIGATION' ||
+          c.status === 'ENHANCED_REVIEW'
+      )
+      .sort((a, b) => Number(b.riskScore || 0) - Number(a.riskScore || 0));
+
+    const highCrit = flagged.filter((c) => c.riskLevel === 'HIGH' || c.riskLevel === 'CRITICAL');
+    const activeSiu = flagged.filter((c) => c.status === 'INVESTIGATION');
+    const exposure = flagged.reduce((sum, c) => sum + (Number(c.claimedAmount) || 0), 0);
+
+    return (
+      <div className="page-wrapper">
+        <header className="yrp-header">
+          <div>
+            <h1 className="yrp-header__title">SIU Investigation Desk</h1>
+            <p className="yrp-header__sub">High-risk claims, duplicate alerts, and SHAP fraud indicators.</p>
           </div>
-          <Link
-            to="/admin"
-            className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shrink-0 transition flex items-center gap-1.5"
-          >
-            Review Applications <ArrowRight size={13} />
+          <Link to="/investigations" className="dcare-btn-primary">
+            <ShieldAlert size={15} />
+            <span>Open Full Queue</span>
           </Link>
-        </div>
-      )}
+        </header>
 
-      {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="dcare-card flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
-            <FileText size={22} />
+        <section className="yrp-kpis">
+          <div className="yrp-kpi animate-stagger-1">
+            <span className="yrp-kpi__label">Flagged Cases</span>
+            <strong className="yrp-kpi__value"><AnimatedCounter value={flagged.length} /></strong>
           </div>
-          <div>
-            <div className="text-2xl font-extrabold text-white font-heading">
-              {claims.length}
-            </div>
-            <div className="text-xs font-semibold text-slate-400">Total Claims Ingested</div>
+          <div className="yrp-kpi animate-stagger-2">
+            <span className="yrp-kpi__label">High / Critical Risk</span>
+            <strong className="yrp-kpi__value" style={{ color: 'var(--danger-text)' }}>
+              <AnimatedCounter value={highCrit.length} />
+            </strong>
           </div>
-        </div>
+          <div className="yrp-kpi animate-stagger-3">
+            <span className="yrp-kpi__label">Active SIU</span>
+            <strong className="yrp-kpi__value" style={{ color: 'var(--warning-text)' }}>
+              <AnimatedCounter value={activeSiu.length} />
+            </strong>
+          </div>
+          <div className="yrp-kpi yrp-kpi--accent animate-stagger-4">
+            <span className="yrp-kpi__label">Exposure at Risk</span>
+            <strong className="yrp-kpi__value">
+              <AnimatedCounter value={exposure} prefix="₹" decimals={0} />
+            </strong>
+          </div>
+        </section>
 
-        <div className="dcare-card flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-amber-600/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shrink-0">
-            <Clock size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-white font-heading">
-              {pendingReview.length}
-            </div>
-            <div className="text-xs font-semibold text-slate-400">Under Review / Triage</div>
-          </div>
-        </div>
-
-        <div className="dcare-card flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-red-600/10 border border-red-500/20 flex items-center justify-center text-red-400 shrink-0">
-            <AlertTriangle size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-white font-heading">
-              {highRiskClaims.length}
-            </div>
-            <div className="text-xs font-semibold text-slate-400">High Risk & Flagged</div>
-          </div>
-        </div>
-
-        <div className="dcare-card flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-emerald-600/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
-            <ShieldCheck size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-white font-heading">
-              {approvedClaims.length}
-            </div>
-            <div className="text-xs font-semibold text-slate-400">Approved & Settled</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Grid: Recent Claims + Role-Tailored Action Center */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Recent Claims Table */}
-        <div className="lg:col-span-2 dcare-card overflow-hidden">
-          <div className="p-4 border-b border-slate-800 flex justify-between items-center">
-            <h3 className="font-heading font-semibold text-base text-white">
-              {isCustomer ? 'My Recent Insurance Claims' : 'Active Claims Ingestion Feed'}
-            </h3>
-            <Link to="/claims" className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 font-semibold">
-              View All ({claims.length}) <ArrowRight size={13} />
+        <div className="dcare-card p-0 overflow-hidden">
+          <div className="px-5 py-3.5 border-b flex justify-between items-center" style={{ borderColor: 'var(--border-subtle)' }}>
+            <h2 className="font-heading font-semibold text-[15px]">Priority Fraud Cases</h2>
+            <Link to="/investigations" className="text-[12.5px] font-semibold inline-flex items-center gap-1" style={{ color: 'var(--accent-text)' }}>
+              Full queue <ArrowRight size={13} />
             </Link>
           </div>
-
-          <div className="overflow-x-auto">
-            <table className="dcare-table">
-              <thead>
-                <tr>
-                  <th>Claim Number</th>
-                  <th>Type & Policy</th>
-                  <th>Amount</th>
-                  <th>Status</th>
-                  <th>Risk Assessment</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {claims.length === 0 ? (
+          {flagged.length === 0 ? (
+            <div className="p-6">
+              <div className="yrp-empty text-[13px]">
+                <strong style={{ color: 'var(--text-primary)' }}>No flagged cases</strong>
+                <span>All active claims are currently below the SIU threshold.</span>
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="dcare-table">
+                <thead>
                   <tr>
-                    <td colSpan={6} className="text-center text-slate-500 py-10">
-                      <FileText size={32} className="mx-auto text-slate-600 mb-2" />
-                      <div className="text-sm font-semibold text-slate-400">No insurance claims registered yet</div>
-                      <p className="text-xs text-slate-500 mt-1">Submit a new insurance claim to start automated document processing.</p>
-                      <Link to="/claims/new" className="dcare-btn-primary text-xs py-1.5 px-3 inline-flex mt-3">
-                        <PlusCircle size={13} /> Submit First Claim
-                      </Link>
-                    </td>
+                    <th>Claim</th>
+                    <th>Incident Date</th>
+                    <th>Policy / Vehicle</th>
+                    <th className="text-right">Amount</th>
+                    <th>Status</th>
+                    <th>Risk Score</th>
+                    <th className="text-right">Action</th>
                   </tr>
-                ) : (
-                  claims.slice(0, 6).map((c) => (
-                    <tr key={c.id}>
-                      <td className="font-mono font-bold text-blue-400">
-                        {c.claimNumber}
-                      </td>
+                </thead>
+                <tbody>
+                  {flagged.map((c) => (
+                    <tr key={c.id} onClick={() => navigate(`/claims/${c.id}/risk`)} className="cursor-pointer">
+                      <td className="font-semibold" style={{ color: 'var(--accent-text)' }}>{c.claimNumber}</td>
+                      <td className="tabular-nums whitespace-nowrap">{formatDate(c.incidentDate)}</td>
                       <td>
-                        <div className="font-semibold text-slate-200">{c.claimType}</div>
-                        <div className="text-xs text-slate-400 font-mono">{c.policyNumber}</div>
+                        <div className="font-medium">{c.policyNumber}</div>
+                        <div className="text-[11.5px] font-mono" style={{ color: 'var(--text-muted)' }}>{c.vehicleNumber}</div>
                       </td>
-                      <td className="font-semibold text-slate-200">
-                        ${Number(c.claimedAmount || 0).toLocaleString()}
-                      </td>
+                      <td className="text-right font-semibold tabular-nums whitespace-nowrap">{formatCurrency(c.claimedAmount)}</td>
+                      <td><StatusBadge status={c.status} /></td>
                       <td>
-                        <StatusBadge status={c.status} />
+                        <div className="flex items-center gap-2">
+                          <StatusBadge status={c.riskLevel} type="risk" />
+                          <span className="text-[12.5px] font-bold tabular-nums">{Number(c.riskScore || 0).toFixed(1)}</span>
+                        </div>
                       </td>
-                      <td>
-                        <StatusBadge status={c.riskLevel} type="risk" />
-                      </td>
-                      <td>
-                        <Link
-                          to={`/claims/${c.id}`}
-                          className="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium transition"
-                        >
-                          View
+                      <td className="text-right" onClick={(e) => e.stopPropagation()}>
+                        <Link to={`/claims/${c.id}/risk`} className="dcare-btn-primary py-1 px-2.5 text-[12px]">
+                          Inspect
                         </Link>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 3. CLAIM OFFICER REVIEW DESK
+  // =========================================================================
+  if (isOfficer) {
+    const reviewQueue = claims.filter((c) =>
+      ['SUBMITTED', 'DOCUMENT_PROCESSING', 'VALIDATION_REQUIRED', 'RISK_ASSESSED', 'ENHANCED_REVIEW'].includes(c.status)
+    );
+    const stpEligible = claims.filter((c) => c.riskLevel === 'LOW' && c.status !== 'APPROVED' && c.status !== 'REJECTED');
+    const escalated = claims.filter((c) => c.status === 'INVESTIGATION' || c.riskLevel === 'HIGH' || c.riskLevel === 'CRITICAL');
+    const totalVolume = claims.reduce((sum, c) => sum + (Number(c.claimedAmount) || 0), 0);
+
+    return (
+      <div className="page-wrapper">
+        <header className="yrp-header">
+          <div>
+            <h1 className="yrp-header__title">Claim Review Desk</h1>
+            <p className="yrp-header__sub">Verify uploaded documents, run risk checks, and approve eligible claims.</p>
           </div>
+          <div className="flex items-center gap-2">
+            <Link to="/analytics" className="dcare-btn-secondary">Analytics</Link>
+            <Link to="/claims" className="dcare-btn-primary">All Claims</Link>
+          </div>
+        </header>
+
+        <section className="yrp-kpis">
+          <div className="yrp-kpi animate-stagger-1">
+            <span className="yrp-kpi__label">Pending Review</span>
+            <strong className="yrp-kpi__value" style={{ color: 'var(--warning-text)' }}>
+              <AnimatedCounter value={reviewQueue.length} />
+            </strong>
+          </div>
+          <div className="yrp-kpi animate-stagger-2">
+            <span className="yrp-kpi__label">STP Eligible</span>
+            <strong className="yrp-kpi__value" style={{ color: 'var(--success-text)' }}>
+              <AnimatedCounter value={stpEligible.length} />
+            </strong>
+          </div>
+          <div className="yrp-kpi animate-stagger-3">
+            <span className="yrp-kpi__label">Flagged / SIU</span>
+            <strong className="yrp-kpi__value" style={{ color: 'var(--danger-text)' }}>
+              <AnimatedCounter value={escalated.length} />
+            </strong>
+          </div>
+          <div className="yrp-kpi yrp-kpi--accent animate-stagger-4">
+            <span className="yrp-kpi__label">Total Claim Volume</span>
+            <strong className="yrp-kpi__value">
+              <AnimatedCounter value={totalVolume} prefix="₹" decimals={0} />
+            </strong>
+          </div>
+        </section>
+
+        <div className="dcare-card p-0 overflow-hidden">
+          <div className="px-5 py-3.5 border-b flex justify-between items-center" style={{ borderColor: 'var(--border-subtle)' }}>
+            <h2 className="font-heading font-semibold text-[15px]">Claims Awaiting Review</h2>
+            <Link to="/claims" className="text-[12.5px] font-semibold inline-flex items-center gap-1" style={{ color: 'var(--accent-text)' }}>
+              View all <ArrowRight size={13} />
+            </Link>
+          </div>
+          {reviewQueue.length === 0 ? (
+            <div className="p-6">
+              <div className="yrp-empty text-[13px]">
+                <strong style={{ color: 'var(--text-primary)' }}>Queue is clear</strong>
+                <span>All submitted claims have been processed.</span>
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="dcare-table">
+                <thead>
+                  <tr>
+                    <th>Claim</th>
+                    <th>Incident Date</th>
+                    <th>Policy / Vehicle</th>
+                    <th className="text-right">Amount</th>
+                    <th>Status</th>
+                    <th>Risk</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reviewQueue.map((c) => (
+                    <tr key={c.id} onClick={() => navigate(`/claims/${c.id}`)} className="cursor-pointer">
+                      <td>
+                        <div className="font-semibold" style={{ color: 'var(--accent-text)' }}>{c.claimNumber}</div>
+                        <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>{formatEnumLabel(c.claimType)}</div>
+                      </td>
+                      <td className="tabular-nums whitespace-nowrap">{formatDate(c.incidentDate)}</td>
+                      <td>
+                        <div className="font-medium">{c.policyNumber}</div>
+                        <div className="text-[11.5px] font-mono" style={{ color: 'var(--text-muted)' }}>{c.vehicleNumber}</div>
+                      </td>
+                      <td className="text-right font-semibold tabular-nums whitespace-nowrap">{formatCurrency(c.claimedAmount)}</td>
+                      <td><StatusBadge status={c.status} /></td>
+                      <td>
+                        <div className="flex items-center gap-2">
+                          <StatusBadge status={c.riskLevel} type="risk" />
+                          {Number(c.riskScore) > 0 && (
+                            <span className="text-[12px] font-semibold tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                              {Number(c.riskScore).toFixed(0)}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="text-right" onClick={(e) => e.stopPropagation()}>
+                        <Link to={`/claims/${c.id}/risk`} className="dcare-btn-secondary py-1 px-2.5 text-[12px]">
+                          Review
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 4. POLICYHOLDER (CUSTOMER) PORTAL
+  // =========================================================================
+  const inProgress = claims.filter((c) => !['APPROVED', 'REJECTED', 'CLOSED'].includes(c.status));
+  const approvedClaims = claims.filter((c) => c.status === 'APPROVED');
+  const totalClaimed = claims.reduce((sum, c) => sum + (Number(c.claimedAmount) || 0), 0);
+  const activePolicy = policies[0] || null;
+
+  return (
+    <div className="page-wrapper">
+      <header className="yrp-header">
+        <div>
+          <h1 className="yrp-header__title">Welcome, {user?.fullName?.split(' ')[0] || 'User'}</h1>
+          <p className="yrp-header__sub">File motor claims, upload invoices, and track claim status.</p>
         </div>
 
-        {/* Role-Tailored Operational Center */}
-        <div className="space-y-4">
-          {/* CUSTOMER WIDGET */}
-          {isCustomer && (
-            <div className="dcare-card p-5 space-y-4">
-              <div className="flex items-center gap-2 pb-3 border-b border-slate-800">
-                <ShieldCheck size={18} className="text-blue-400" />
-                <h3 className="font-heading font-semibold text-base text-white">
-                  Policyholder Quick Actions
-                </h3>
-              </div>
+        <Link to="/claims/new" className="dcare-btn-primary">
+          <Plus size={15} />
+          <span>New Claim</span>
+        </Link>
+      </header>
 
-              <div className="space-y-2.5">
-                <Link
-                  to="/claims/new"
-                  className="flex items-center justify-between p-3 rounded-xl bg-blue-950/40 border border-blue-800/40 hover:bg-blue-900/40 transition group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-blue-600/20 text-blue-400 flex items-center justify-center">
-                      <PlusCircle size={16} />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200 group-hover:text-white">
-                        File New Insurance Claim
-                      </div>
-                      <div className="text-[11px] text-slate-400">Upload repair invoices & FIR</div>
-                    </div>
-                  </div>
-                  <ArrowRight size={14} className="text-slate-500 group-hover:text-blue-400 transition" />
-                </Link>
+      <section className="yrp-kpis">
+        <div className="yrp-kpi animate-stagger-1">
+          <span className="yrp-kpi__label">My Claims</span>
+          <strong className="yrp-kpi__value"><AnimatedCounter value={claims.length} /></strong>
+        </div>
+        <div className="yrp-kpi animate-stagger-2">
+          <span className="yrp-kpi__label">In Progress</span>
+          <strong className="yrp-kpi__value" style={{ color: 'var(--warning-text)' }}>
+            <AnimatedCounter value={inProgress.length} />
+          </strong>
+        </div>
+        <div className="yrp-kpi animate-stagger-3">
+          <span className="yrp-kpi__label">Approved</span>
+          <strong className="yrp-kpi__value" style={{ color: 'var(--success-text)' }}>
+            <AnimatedCounter value={approvedClaims.length} />
+          </strong>
+        </div>
+        <div className="yrp-kpi yrp-kpi--accent animate-stagger-4">
+          <span className="yrp-kpi__label">Total Claimed</span>
+          <strong className="yrp-kpi__value">
+            <AnimatedCounter value={totalClaimed} prefix="₹" decimals={0} />
+          </strong>
+        </div>
+      </section>
 
-                <Link
-                  to="/claims"
-                  className="flex items-center justify-between p-3 rounded-xl bg-slate-850/60 border border-slate-800 hover:border-slate-700 transition group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center">
-                      <FileSpreadsheet size={16} />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200 group-hover:text-white">
-                        Track Claim Status
-                      </div>
-                      <div className="text-[11px] text-slate-400">Live review & disbursement stage</div>
-                    </div>
-                  </div>
-                  <ArrowRight size={14} className="text-slate-500 group-hover:text-slate-300 transition" />
-                </Link>
-              </div>
-
-              <div className="pt-3 border-t border-slate-800/80">
-                <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-                  Active Motor Policy
-                </div>
-                <div className="p-3 rounded-lg bg-slate-950 border border-slate-800">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-400">Policy:</span>
-                    <span className="font-mono font-bold text-slate-200">{activePolicy?.policyNumber || 'N/A'}</span>
-                  </div>
-                  <div className="flex justify-between text-xs mt-1">
-                    <span className="text-slate-400">Coverage:</span>
-                    <span className="text-emerald-400 font-semibold">{activePolicy?.policyType?.replace(/_/g, ' ') || 'Comprehensive Auto'}</span>
-                  </div>
-                  <div className="flex justify-between text-xs mt-1">
-                    <span className="text-slate-400">Max Limit:</span>
-                    <span className="font-mono text-slate-300">
-                      ${Number(activePolicy?.coverageAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* CLAIM OFFICER WIDGET */}
-          {isOfficer && (
-            <div className="dcare-card p-5 space-y-4">
-              <div className="flex items-center gap-2 pb-3 border-b border-slate-800">
-                <FileSearch size={18} className="text-blue-400" />
-                <h3 className="font-heading font-semibold text-base text-white">
-                  Officer Triage Queue
-                </h3>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-                  <span className="text-slate-400">Awaiting Triage:</span>
-                  <span className="font-bold text-amber-400 font-mono">{pendingReview.length} claims</span>
-                </div>
-                <div className="flex justify-between p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-                  <span className="text-slate-400">STP Fast-Track Qualified:</span>
-                  <span className="font-bold text-emerald-400 font-mono">
-                    {claims.filter((c) => c.riskLevel === 'LOW').length} claims
-                  </span>
-                </div>
-                <div className="flex justify-between p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-                  <span className="text-slate-400">Discrepancy Flags:</span>
-                  <span className="font-bold text-red-400 font-mono">{highRiskClaims.length} claims</span>
-                </div>
-              </div>
-
-              <div className="space-y-2 pt-2">
-                <Link
-                  to="/claims"
-                  className="w-full dcare-btn-primary justify-center text-xs py-2"
-                >
-                  <FileSearch size={14} /> Open Triage Workflow
-                </Link>
-                <Link
-                  to="/analytics"
-                  className="w-full dcare-btn-secondary justify-center text-xs py-2"
-                >
-                  <BarChart3 size={14} /> View Claims Analytics
-                </Link>
-              </div>
-            </div>
-          )}
-
-          {/* FRAUD INVESTIGATOR WIDGET */}
-          {isInvestigator && (
-            <div className="dcare-card p-5 space-y-4">
-              <div className="flex items-center gap-2 pb-3 border-b border-slate-800">
-                <ShieldAlert size={18} className="text-red-400" />
-                <h3 className="font-heading font-semibold text-base text-white">
-                  SIU Fraud Operations
-                </h3>
-              </div>
-
-              <div className="p-3 rounded-xl bg-red-950/30 border border-red-800/40 space-y-2">
-                <div className="text-xs font-bold text-red-300 flex items-center justify-between">
-                  <span>Critical Risk Claims</span>
-                  <span className="font-mono bg-red-900/60 px-2 py-0.5 rounded text-red-200">
-                    {highRiskClaims.length} flagged
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  High-risk claims with SHAP explainability anomalies, cross-document inconsistencies, or SHA-256 duplicate collision alerts.
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <Link
-                  to="/investigations"
-                  className="w-full dcare-btn-primary justify-center text-xs py-2 bg-red-600 hover:bg-red-500"
-                >
-                  <ShieldAlert size={14} /> SIU Risk Dossiers
-                </Link>
-                <Link
-                  to="/audit-logs"
-                  className="w-full dcare-btn-secondary justify-center text-xs py-2"
-                >
-                  <FileText size={14} /> Inspect Forensic Audit Logs
-                </Link>
-              </div>
-            </div>
-          )}
-
-          {/* SYSTEM ADMIN WIDGET */}
-          {isAdmin && (
-            <div className="dcare-card p-5 space-y-4">
-              <div className="flex items-center gap-2 pb-3 border-b border-slate-800">
-                <ShieldCheck size={18} className="text-amber-400" />
-                <h3 className="font-heading font-semibold text-base text-white">
-                  System Governance
-                </h3>
-              </div>
-
-              <div className="space-y-2.5">
-                <Link
-                  to="/admin"
-                  className="flex items-center justify-between p-3 rounded-xl bg-amber-950/30 border border-amber-800/40 hover:bg-amber-900/40 transition group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center">
-                      <Users size={16} />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200 group-hover:text-white">
-                        Staff Clearances
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        {pendingApprovals.length} pending review
-                      </div>
-                    </div>
-                  </div>
-                  <ArrowRight size={14} className="text-slate-500 group-hover:text-amber-400 transition" />
-                </Link>
-
-                <Link
-                  to="/audit-logs"
-                  className="flex items-center justify-between p-3 rounded-xl bg-slate-850/60 border border-slate-800 hover:border-slate-700 transition group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center">
-                      <FileText size={16} />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-200 group-hover:text-white">
-                        Compliance Audit Trail
-                      </div>
-                      <div className="text-[11px] text-slate-400">Immutable RBAC event log</div>
-                    </div>
-                  </div>
-                  <ArrowRight size={14} className="text-slate-500 group-hover:text-slate-300 transition" />
-                </Link>
-              </div>
-            </div>
-          )}
-
-          {/* System Intelligence Badge */}
-          <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 text-xs space-y-2">
-            <div className="flex items-center gap-2 font-bold text-slate-300">
-              <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              DCARE AI Engine Status
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-400 font-mono">
-              <div>OCR Pipeline: <span className="text-emerald-400 font-semibold">Active</span></div>
-              <div>XGBoost / SHAP: <span className="text-emerald-400 font-semibold">Active</span></div>
-              <div>Isolation Forest: <span className="text-emerald-400 font-semibold">Active</span></div>
-              <div>Rule Engine: <span className="text-emerald-400 font-semibold">Active</span></div>
-            </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 dcare-card p-0 overflow-hidden">
+          <div className="px-5 py-3.5 border-b flex justify-between items-center" style={{ borderColor: 'var(--border-subtle)' }}>
+            <h2 className="font-heading font-semibold text-[15px]">My Recent Claims</h2>
+            <Link to="/claims" className="text-[12.5px] font-semibold inline-flex items-center gap-1" style={{ color: 'var(--accent-text)' }}>
+              View all <ArrowRight size={13} />
+            </Link>
           </div>
+
+          {claims.length === 0 ? (
+            <div className="p-6">
+              <div className="yrp-empty">
+                <strong style={{ color: 'var(--text-primary)' }}>No claims filed yet</strong>
+                <span className="text-[12.5px]">Submit your first claim to get started.</span>
+                <Link to="/claims/new" className="dcare-btn-primary mt-2">
+                  <Plus size={14} /> New Claim
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="dcare-table">
+                <thead>
+                  <tr>
+                    <th>Claim</th>
+                    <th>Incident Date</th>
+                    <th>Vehicle</th>
+                    <th className="text-right">Amount</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {claims.slice(0, 6).map((c) => (
+                    <tr key={c.id} onClick={() => navigate(`/claims/${c.id}`)} className="cursor-pointer">
+                      <td>
+                        <div className="font-semibold" style={{ color: 'var(--accent-text)' }}>{c.claimNumber}</div>
+                        <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>{formatEnumLabel(c.claimType)}</div>
+                      </td>
+                      <td className="tabular-nums whitespace-nowrap">{formatDate(c.incidentDate)}</td>
+                      <td className="font-mono text-[12.5px]">{c.vehicleNumber}</td>
+                      <td className="text-right font-semibold tabular-nums whitespace-nowrap">{formatCurrency(c.claimedAmount)}</td>
+                      <td><StatusBadge status={c.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="dcare-card space-y-3 h-fit">
+          <h2 className="font-heading font-semibold text-[15px]">My Active Policy</h2>
+          {activePolicy ? (
+            <div className="space-y-2.5 text-[13px]">
+              <div className="flex justify-between py-1.5 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Policy No.</span>
+                <span className="font-mono font-semibold">{activePolicy.policyNumber}</span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Vehicle</span>
+                <span className="font-mono font-semibold">{activePolicy.vehicleNumber}</span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Plan</span>
+                <span className="font-medium">{formatEnumLabel(activePolicy.policyType)}</span>
+              </div>
+              <div className="flex justify-between py-1.5">
+                <span style={{ color: 'var(--text-muted)' }}>Coverage</span>
+                <span className="font-semibold tabular-nums" style={{ color: 'var(--success-text)' }}>
+                  {formatCurrency(activePolicy.coverageAmount)}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+              No linked motor policy on this account yet.
+            </p>
+          )}
         </div>
       </div>
     </div>

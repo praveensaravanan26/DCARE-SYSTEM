@@ -2,25 +2,18 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { StatusBadge } from '../components/StatusBadge';
-import {
-  FileText,
-  ShieldAlert,
-  FolderOpen,
-  ArrowRight,
-  Clock,
-  Car,
-  DollarSign,
-  MapPin,
-  Calendar,
-  Sparkles,
-  CheckCircle2
-} from 'lucide-react';
+import { ClaimStepper } from '../components/ClaimStepper';
+import { SkeletonRiskHub, AiProcessingOverlay } from '../components/LoadingStates';
+import { formatDate, formatDateTime, formatCurrency, formatEnumLabel } from '../utils/dateFormat';
+import { Sparkles, ArrowLeft, Upload } from 'lucide-react';
 
 export const ClaimDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { canReview } = useAuth();
+  const toast = useToast();
 
   const [claim, setClaim] = useState(null);
   const [documents, setDocuments] = useState([]);
@@ -43,8 +36,6 @@ export const ClaimDetailPage = () => {
       setClaim(claimData);
       setDocuments(docsData || []);
       setReviews(revsData || []);
-    } catch (err) {
-      console.error('Failed to load claim details', err);
     } finally {
       setLoading(false);
     }
@@ -53,188 +44,134 @@ export const ClaimDetailPage = () => {
   const handleRunEvaluation = async () => {
     setEvaluating(true);
     try {
-      await api.evaluateClaimRisk(id);
+      const res = await api.evaluateClaimRisk(id);
       await loadClaimDetails();
+      toast.success(`Risk score updated: ${res.assessment?.overallRiskScore}/100 (${res.assessment?.riskLevel})`);
       navigate(`/claims/${id}/risk`);
     } catch (err) {
-      alert('Risk evaluation failed: ' + err.message);
+      toast.error(err.message || 'Risk check failed.');
     } finally {
       setEvaluating(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="page-wrapper text-center py-20 text-slate-400">
-        Loading claim profile and risk metadata...
-      </div>
-    );
-  }
-
+  if (loading) return <SkeletonRiskHub />;
   if (!claim) {
     return (
-      <div className="page-wrapper text-center py-20 text-slate-400">
-        Claim not found.
+      <div className="page-wrapper">
+        <div className="yrp-empty">
+          <strong>Claim not found</strong>
+          <Link to="/claims" className="dcare-btn-secondary mt-2">Back to Claims</Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="page-wrapper space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+    <div className="page-wrapper">
+      <AiProcessingOverlay visible={evaluating} title="Checking Documents & Scoring Risk" />
+
+      <header className="yrp-header">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-white tracking-tight font-heading">
-              Claim #{claim.claimNumber}
-            </h1>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <Link to="/claims" className="p-1.5 rounded-lg border transition" style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }} title="Back to Claims">
+              <ArrowLeft size={15} />
+            </Link>
+            <h1 className="yrp-header__title">{claim.claimNumber}</h1>
             <StatusBadge status={claim.status} />
-            <StatusBadge status={claim.riskLevel} type="risk" />
+            {canReview && <StatusBadge status={claim.riskLevel} type="risk" />}
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Policy Reference: <span className="font-mono text-slate-200">{claim.policyNumber}</span> • Registered on {new Date(claim.createdAt).toLocaleDateString()}
+          <p className="yrp-header__sub pl-9">
+            Policy {claim.policyNumber} &bull; Filed {formatDate(claim.createdAt)}
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <Link to={`/claims/${id}/documents`} className="dcare-btn-secondary">
-            <FolderOpen size={14} />
+            <Upload size={14} />
             <span>Documents ({documents.length})</span>
           </Link>
 
-          <Link to={`/claims/${id}/risk`} className="dcare-btn-secondary">
-            <ShieldAlert size={14} />
-            <span>Risk Hub</span>
-          </Link>
-
-          <button
-            onClick={handleRunEvaluation}
-            disabled={evaluating}
-            className="dcare-btn-primary"
-          >
-            <Sparkles size={14} className={evaluating ? 'animate-spin' : ''} />
-            <span>{evaluating ? 'Analyzing AI...' : 'Run Risk Assessment'}</span>
-          </button>
+          {canReview && (
+            <button onClick={handleRunEvaluation} disabled={evaluating} className="dcare-btn-primary">
+              <Sparkles size={14} className={evaluating ? 'animate-spin' : ''} />
+              <span>{evaluating ? 'Checking…' : 'Check Risk'}</span>
+            </button>
+          )}
         </div>
-      </div>
+      </header>
 
-      {/* Claim Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="dcare-card space-y-4">
-          <h3 className="font-heading font-semibold text-sm text-slate-400 uppercase tracking-wider">
-            Incident Overview
+      <ClaimStepper claimId={id} activeStep="overview" docCount={documents.length} riskScore={claim.riskScore} />
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="dcare-card space-y-2.5">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Incident
           </h3>
-          <div className="space-y-2.5 text-xs">
-            <div className="flex justify-between">
-              <span className="text-slate-500">Claim Type:</span>
-              <span className="font-semibold text-slate-200">{claim.claimType}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Incident Date:</span>
-              <span className="font-mono font-semibold text-slate-200">{claim.incidentDate}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Location:</span>
-              <span className="font-semibold text-slate-200 truncate max-w-[180px]">{claim.incidentLocation}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Priority:</span>
-              <span className="font-semibold text-slate-200">{claim.priority}</span>
-            </div>
+          <div className="space-y-2 text-[13px]">
+            <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Type</span><span className="font-medium">{formatEnumLabel(claim.claimType)}</span></div>
+            <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Date</span><span className="tabular-nums font-medium">{formatDate(claim.incidentDate)}</span></div>
+            <div className="flex justify-between gap-3"><span style={{ color: 'var(--text-muted)' }}>Location</span><span className="font-medium text-right truncate">{claim.incidentLocation}</span></div>
+            <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Priority</span><span className="font-medium">{formatEnumLabel(claim.priority)}</span></div>
           </div>
         </div>
 
-        <div className="dcare-card space-y-4">
-          <h3 className="font-heading font-semibold text-sm text-slate-400 uppercase tracking-wider">
-            Financials & Workshop
+        <div className="dcare-card space-y-2.5">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Financials
           </h3>
-          <div className="space-y-2.5 text-xs">
-            <div className="flex justify-between">
-              <span className="text-slate-500">Claimed Amount:</span>
-              <span className="font-mono font-bold text-slate-100 text-sm">
-                ${Number(claim.claimedAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Approved Amount:</span>
-              <span className="font-mono font-semibold text-emerald-400">
-                {claim.approvedAmount ? `$${Number(claim.approvedAmount).toLocaleString()}` : 'Pending Assessment'}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Garage / Workshop:</span>
-              <span className="font-semibold text-slate-200">{claim.garageName || 'Not Specified'}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Invoice Number:</span>
-              <span className="font-mono font-semibold text-slate-200">{claim.invoiceNumber || '—'}</span>
-            </div>
+          <div className="space-y-2 text-[13px]">
+            <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Claimed</span><span className="font-bold tabular-nums">{formatCurrency(claim.claimedAmount)}</span></div>
+            <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Approved</span><span className="font-semibold tabular-nums" style={{ color: 'var(--success-text)' }}>{claim.approvedAmount ? formatCurrency(claim.approvedAmount) : 'Pending'}</span></div>
+            <div className="flex justify-between gap-3"><span style={{ color: 'var(--text-muted)' }}>Garage</span><span className="font-medium text-right truncate">{claim.garageName || '—'}</span></div>
+            <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Invoice</span><span className="font-mono text-[12.5px]">{claim.invoiceNumber || '—'}</span></div>
           </div>
         </div>
 
-        <div className="dcare-card space-y-4">
-          <h3 className="font-heading font-semibold text-sm text-slate-400 uppercase tracking-wider">
-            Vehicle Profile
+        <div className="dcare-card space-y-2.5">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            {canReview ? 'Vehicle & Score' : 'Vehicle & Policy'}
           </h3>
-          <div className="space-y-2.5 text-xs">
-            <div className="flex justify-between">
-              <span className="text-slate-500">Registration Number:</span>
-              <span className="font-mono font-bold text-blue-400">{claim.vehicleNumber}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Associated Policy:</span>
-              <span className="font-mono font-semibold text-slate-200">{claim.policyNumber}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Uploaded Documents:</span>
-              <span className="font-semibold text-slate-200">{documents.length} files</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Risk Score:</span>
-              <span className="font-mono font-bold text-amber-400">{claim.riskScore || 0} / 100</span>
-            </div>
+          <div className="space-y-2 text-[13px]">
+            <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Vehicle Plate</span><span className="font-mono font-semibold">{claim.vehicleNumber}</span></div>
+            <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Policy</span><span className="font-mono">{claim.policyNumber}</span></div>
+            <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Documents</span><span className="tabular-nums font-medium">{documents.length}</span></div>
+            {canReview && (
+              <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Risk Score</span><span className="font-bold tabular-nums" style={{ color: 'var(--accent-text)' }}>{Number(claim.riskScore || 0).toFixed(1)} / 100</span></div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Description */}
-      <div className="dcare-card p-5">
-        <h3 className="font-heading font-semibold text-sm text-slate-300 mb-2">
-          Claim Narrative & Incident Description
-        </h3>
-        <p className="text-xs text-slate-300 leading-relaxed bg-slate-900/60 p-3.5 rounded-lg border border-slate-800">
-          {claim.description || 'No detailed narrative provided.'}
-        </p>
-      </div>
+      {claim.description && (
+        <div className="dcare-card space-y-1.5">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Incident Summary
+          </h3>
+          <p className="text-[13.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            {claim.description}
+          </p>
+        </div>
+      )}
 
-      {/* Decision / Review History */}
       {reviews.length > 0 && (
-        <div className="dcare-card">
-          <div className="p-4 border-b border-slate-800">
-            <h3 className="font-heading font-semibold text-base text-white">
-              Investigation & Review Decision Log
-            </h3>
+        <div className="dcare-card p-0 overflow-hidden">
+          <div className="px-5 py-3.5 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+            <h3 className="font-heading font-semibold text-[15px]">Review History</h3>
           </div>
-          <div className="p-4 space-y-3">
+          <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
             {reviews.map((r, idx) => (
-              <div key={r.id || idx} className="bg-slate-900 p-3.5 rounded-lg border border-slate-800 text-xs">
-                <div className="flex justify-between items-center mb-1.5">
-                  <span className="font-bold text-slate-200">
-                    {r.reviewerName} ({r.reviewerRole?.replace('ROLE_', '')})
-                  </span>
-                  <span className="text-slate-400 text-[11px]">
-                    {new Date(r.createdAt).toLocaleString()}
+              <div key={r.id || idx} className="px-5 py-3.5 space-y-1.5 text-[13px]">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold">{r.reviewerName}</span>
+                    <span className="badge badge-info">{formatEnumLabel(r.decision)}</span>
+                  </div>
+                  <span className="text-[12px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                    {formatDateTime(r.createdAt)}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-slate-400">Decision:</span>
-                  <span className="font-bold text-blue-400">{r.decision}</span>
-                  <span className="text-slate-500">•</span>
-                  <span className="text-slate-400">{r.previousStatus} → {r.newStatus}</span>
-                </div>
-                <p className="text-slate-300 bg-slate-950 p-2.5 rounded border border-slate-800/80">
-                  {r.notes}
-                </p>
+                <p style={{ color: 'var(--text-secondary)' }}>{r.notes}</p>
               </div>
             ))}
           </div>

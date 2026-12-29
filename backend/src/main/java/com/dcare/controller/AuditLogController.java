@@ -13,6 +13,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/audit-logs")
+@PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_FRAUD_INVESTIGATOR', 'ROLE_CLAIM_OFFICER')")
 public class AuditLogController {
 
     private final AuditService auditService;
@@ -22,7 +23,6 @@ public class AuditLogController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_FRAUD_INVESTIGATOR', 'ROLE_CLAIM_OFFICER')")
     public ResponseEntity<List<AuditLog>> getAllLogs() {
         return ResponseEntity.ok(auditService.getAllAuditLogs());
     }

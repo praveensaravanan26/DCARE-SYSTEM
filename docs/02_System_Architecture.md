@@ -19,9 +19,9 @@ DCARE adopts a modular, loosely-coupled microservices architecture designed for 
                       v                                       v
 +-------------------------------------+   +-----------------------------------------+
 |     DATABASE & CACHE LAYER          |   |       AI & OCR MICROSERVICE (PORT 8000) |
-| PostgreSQL 16 (Port 5432)           |   | Python 3.11 + FastAPI + Uvicorn         |
-| 11 Tables, 10 FKs, B-Tree Indexes   |   | • pdfplumber & Tesseract OCR Pipeline   |
-| Redis 8 (Port 6379) Token & Cache   |   | • Cross-Document Consistency Engine     |
+| PostgreSQL 16 (Port 5432)           |   | Python 3.11+ / FastAPI + Uvicorn        |
+| 12 Tables, 10 B-Tree Indexes        |   | • pdfplumber & Tesseract OCR Pipeline   |
+| Redis 7/8 (Port 6379) Cache & JWT   |   | • Per-Doc & Cross-Doc Consistency Engine|
 | Disk Storage (/uploaded-documents)  |   | • XGBoost + Random Forest + IsoForest   |
 +-------------------------------------+   | • TreeSHAP Local Explainer Engine       |
                                           +-----------------------------------------+

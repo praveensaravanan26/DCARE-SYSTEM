@@ -1,87 +1,63 @@
 import React from 'react';
-import { AlertOctagon, FileWarning, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
+import { formatDisplayText, formatEnumLabel } from '../utils/dateFormat';
 
 export const EvidencePanel = ({ evidence = [] }) => {
   if (!evidence || evidence.length === 0) {
     return (
-      <div className="dcare-card p-6 text-center text-slate-400 text-sm">
-        <ShieldCheck size={28} className="mx-auto text-emerald-400 mb-2 opacity-80" />
-        No high-risk evidence flags detected. Claim exhibits standard compliance signals.
+      <div className="dcare-card flex items-center gap-3">
+        <div
+          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+          style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success-text)' }}
+        >
+          <ShieldCheck size={18} />
+        </div>
+        <div>
+          <div className="text-[13.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+            No fraud signals found
+          </div>
+          <div className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+            All checked documents and claim history look consistent.
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="dcare-card">
-      <div className="p-4 border-b border-slate-800 flex justify-between items-center">
-        <div>
-          <h3 className="font-heading font-semibold text-base text-slate-100 flex items-center gap-2">
-            <AlertOctagon size={16} className="text-orange-400" />
-            Detected Risk Evidence & Provenance
-          </h3>
-          <p className="text-xs text-slate-400">
-            Atomic evidence indicators contributing to the aggregate decision-support score
-          </p>
-        </div>
-        <span className="text-xs font-bold text-orange-400 px-2 py-0.5 rounded bg-orange-950/60 border border-orange-800/40">
-          {evidence.length} Evidence Items
-        </span>
+    <div className="dcare-card p-0 overflow-hidden">
+      <div className="px-5 py-3.5 border-b flex justify-between items-center" style={{ borderColor: 'var(--border-subtle)' }}>
+        <h3 className="font-heading font-semibold text-[15px]" style={{ color: 'var(--text-primary)' }}>
+          Flagged Evidence
+        </h3>
+        <span className="badge badge-high tabular-nums">{evidence.length} Findings</span>
       </div>
 
-      <div className="p-4 space-y-3">
+      <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
         {evidence.map((item, idx) => {
-          const isCritical = item.severity === 'CRITICAL';
-          const isHigh = item.severity === 'HIGH';
-
+          const sevCls =
+            item.severity === 'CRITICAL' ? 'badge-critical' : item.severity === 'HIGH' ? 'badge-high' : 'badge-medium';
           return (
-            <div
-              key={item.id || idx}
-              className={`p-3.5 rounded-lg border flex flex-col gap-2 ${
-                isCritical
-                  ? 'bg-red-950/20 border-red-800/40'
-                  : isHigh
-                  ? 'bg-orange-950/20 border-orange-800/40'
-                  : 'bg-amber-950/20 border-amber-800/40'
-              }`}
-            >
-              <div className="flex justify-between items-start">
-                <div className="flex items-center gap-2">
-                  <FileWarning
-                    size={15}
-                    className={isCritical ? 'text-red-400' : isHigh ? 'text-orange-400' : 'text-amber-400'}
-                  />
-                  <span className="text-xs font-bold text-slate-100 uppercase tracking-wide">
-                    {item.evidenceType || 'RISK_INDICATOR'}
+            <div key={item.id || idx} className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    {formatEnumLabel(item.evidenceType || 'RISK_INDICATOR')}
                   </span>
+                  <span className={`badge ${sevCls}`}>{formatEnumLabel(item.severity)}</span>
                 </div>
-                <span className={`text-xs font-semibold px-2 py-0.5 rounded ${
-                  isCritical ? 'bg-red-900/50 text-red-300' : isHigh ? 'bg-orange-900/50 text-orange-300' : 'bg-amber-900/50 text-amber-300'
-                }`}>
-                  {item.severity} Severity
-                </span>
+                <p className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
+                  {formatDisplayText(item.description)}
+                </p>
               </div>
-
-              <p className="text-xs text-slate-300 leading-relaxed">
-                {item.description}
-              </p>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-800/60 text-xs">
-                <div>
-                  <span className="text-slate-500 block">Source Doc:</span>
-                  <span className="font-semibold text-slate-300">{item.sourceDocument || 'Claim Form'}</span>
+              <div className="flex items-center gap-4 shrink-0 text-[12px] tabular-nums">
+                <div className="text-right">
+                  <div style={{ color: 'var(--text-muted)' }}>{formatEnumLabel(item.sourceDocument || 'Claim')}</div>
+                  <div className="font-mono font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    {formatDisplayText(item.detectedValue) || '—'}
+                  </div>
                 </div>
-                <div>
-                  <span className="text-slate-500 block">Source Field:</span>
-                  <span className="font-semibold text-slate-300">{item.sourceField || 'General'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Detected:</span>
-                  <span className="font-mono font-semibold text-amber-300">{item.detectedValue || '—'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Contribution:</span>
-                  <span className="font-mono font-semibold text-orange-400">+{item.contributionScore || 0} pts</span>
-                </div>
+                <span className="badge badge-high font-mono">+{item.contributionScore || 0}</span>
               </div>
             </div>
           );

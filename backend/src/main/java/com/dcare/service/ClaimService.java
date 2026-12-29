@@ -32,6 +32,7 @@ public class ClaimService {
     private final PolicyRepository policyRepository;
     private final AiIntegrationService aiIntegrationService;
     private final AuditService auditService;
+    private final AnalyticsService analyticsService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public ClaimService(ClaimRepository claimRepository,
@@ -43,7 +44,8 @@ public class ClaimService {
                         RiskEvidenceRepository riskEvidenceRepository,
                         PolicyRepository policyRepository,
                         AiIntegrationService aiIntegrationService,
-                        AuditService auditService) {
+                        AuditService auditService,
+                        AnalyticsService analyticsService) {
         this.claimRepository = claimRepository;
         this.claimDocumentRepository = claimDocumentRepository;
         this.extractedFieldRepository = extractedFieldRepository;
@@ -54,6 +56,7 @@ public class ClaimService {
         this.policyRepository = policyRepository;
         this.aiIntegrationService = aiIntegrationService;
         this.auditService = auditService;
+        this.analyticsService = analyticsService;
     }
 
     private String extractStr(Map<?, ?> map, String key, String defaultVal) {
@@ -99,6 +102,8 @@ public class ClaimService {
         auditService.logAction(currentUser.getId(), currentUser.getEmail(), "CLAIM_CREATED",
                 "CLAIM", savedClaim.getId().toString(),
                 "Claim #" + claimNumber + " created for Policy " + savedClaim.getPolicyNumber(), null);
+
+        analyticsService.evictAnalyticsCache();
 
         return savedClaim;
     }
@@ -221,16 +226,21 @@ public class ClaimService {
         }
         payload.put("documents", docsList);
 
-        // Prioritize MANUAL_CORRECTION fields over OCR fields for flat summary map
+        // Separate MANUAL_CORRECTION overrides from per-document OCR extracted fields
         Map<String, String> extractedMap = new HashMap<>();
+        Map<String, String> manualCorrections = new HashMap<>();
         fields.stream()
                 .sorted(Comparator.comparingInt(f -> f.getProvenance() == ProvenanceType.MANUAL_CORRECTION ? 1 : 0))
                 .forEach(f -> {
                     if (f.getNormalizedValue() != null && !f.getNormalizedValue().isBlank()) {
                         extractedMap.put(f.getFieldName(), f.getNormalizedValue());
+                        if (f.getProvenance() == ProvenanceType.MANUAL_CORRECTION) {
+                            manualCorrections.put(f.getFieldName(), f.getNormalizedValue());
+                        }
                     }
                 });
         payload.put("extracted_fields", extractedMap);
+        payload.put("manual_corrections", manualCorrections);
 
         // Cross-claim invoice reuse detection
         List<Map<String, String>> reusedInvoices = new ArrayList<>();
@@ -246,6 +256,9 @@ public class ClaimService {
         }
         payload.put("reused_invoices", reusedInvoices);
 
+        LocalDate filingDate = claim.getCreatedAt() != null ? claim.getCreatedAt().toLocalDate() : LocalDate.now();
+        long filingDelayDays = Math.max(1, Math.min(365, Math.abs(ChronoUnit.DAYS.between(refDate, filingDate))));
+
         Map<String, Object> historyMap = new HashMap<>();
         historyMap.put("previous_claim_count", pastClaimCount);
         historyMap.put("claim_frequency_90d", frequency90d);
@@ -255,7 +268,7 @@ public class ClaimService {
         historyMap.put("claim_amount_zscore", zscore.doubleValue());
         historyMap.put("garage_repeat_count", garageRepeatCount);
         historyMap.put("policy_age_days", policyAgeDays);
-        historyMap.put("incident_to_claim_delay_days", Math.max(1, ChronoUnit.DAYS.between(refDate, LocalDate.now())));
+        historyMap.put("incident_to_claim_delay_days", filingDelayDays);
         payload.put("historical_features", historyMap);
 
         Map<String, Object> aiResult = aiIntegrationService.performFullAssessment(payload);
@@ -297,7 +310,7 @@ public class ClaimService {
         feature.setClaimFrequency90d((int) frequency90d);
         feature.setDaysSincePreviousClaim((int) daysSincePrevClaim);
         feature.setPolicyAgeDays(policyAgeDays);
-        feature.setIncidentToClaimDelayDays((int) Math.max(1, ChronoUnit.DAYS.between(refDate, LocalDate.now())));
+        feature.setIncidentToClaimDelayDays((int) filingDelayDays);
         feature.setClaimAmountZscore(zscore);
         feature.setAmountDeviation(amountDeviation);
         feature.setGarageRepeatCount((int) garageRepeatCount);
@@ -366,6 +379,8 @@ public class ClaimService {
                 currentUser != null ? currentUser.getEmail() : "system",
                 "RISK_CALCULATED", "CLAIM", claim.getId().toString(),
                 "Risk evaluation completed. Score: " + overallScoreNum + " (" + riskLevelStr + "). Recommendation: " + recommendation, null);
+
+        analyticsService.evictAnalyticsCache();
 
         Map<String, Object> response = new HashMap<>();
         response.put("claim", claim);

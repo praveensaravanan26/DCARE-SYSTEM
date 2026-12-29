@@ -1,44 +1,32 @@
 import React from 'react';
-import { CheckCircle, AlertTriangle, XCircle, Clock, Search, ShieldAlert, FileText, Check } from 'lucide-react';
+import { formatEnumLabel } from '../utils/dateFormat';
 
 export const StatusBadge = ({ status, type = 'status' }) => {
   if (type === 'risk') {
     const risk = String(status || 'LOW').toUpperCase();
-    const config = {
-      LOW: { label: 'Low Risk', class: 'badge-low', icon: CheckCircle },
-      MEDIUM: { label: 'Medium Risk', class: 'badge-medium', icon: AlertTriangle },
-      HIGH: { label: 'High Risk (Scrutiny)', class: 'badge-high', icon: ShieldAlert },
-      CRITICAL: { label: 'Critical Alert', class: 'badge-critical', icon: AlertTriangle }
-    }[risk] || { label: risk, class: 'badge-info', icon: AlertTriangle };
-
-    const Icon = config.icon;
-    return (
-      <span className={`badge ${config.class}`}>
-        <Icon size={13} />
-        {config.label}
-      </span>
-    );
+    const map = {
+      LOW: { label: 'Low Risk', cls: 'badge-low' },
+      MEDIUM: { label: 'Medium Risk', cls: 'badge-medium' },
+      HIGH: { label: 'High Risk', cls: 'badge-high' },
+      CRITICAL: { label: 'Critical', cls: 'badge-critical' }
+    };
+    const cfg = map[risk] || { label: formatEnumLabel(risk), cls: 'badge-neutral' };
+    return <span className={`badge ${cfg.cls}`}>{cfg.label}</span>;
   }
 
   const s = String(status || 'DRAFT').toUpperCase();
-  const config = {
-    DRAFT: { label: 'Draft', class: 'badge-info', icon: FileText },
-    SUBMITTED: { label: 'Submitted', class: 'badge-info', icon: Clock },
-    DOCUMENT_PROCESSING: { label: 'OCR Processing', class: 'badge-medium', icon: Clock },
-    VALIDATION_REQUIRED: { label: 'Verification Needed', class: 'badge-medium', icon: AlertTriangle },
-    RISK_ASSESSED: { label: 'Risk Evaluated', class: 'badge-low', icon: CheckCircle },
-    ENHANCED_REVIEW: { label: 'Enhanced Review', class: 'badge-high', icon: Search },
-    APPROVED: { label: 'Approved', class: 'badge-low', icon: Check },
-    REJECTED: { label: 'Declined', class: 'badge-critical', icon: XCircle },
-    INVESTIGATION: { label: 'Investigation', class: 'badge-high', icon: Search },
-    CLOSED: { label: 'Closed', class: 'badge-info', icon: CheckCircle }
-  }[s] || { label: s, class: 'badge-info', icon: Clock };
-
-  const Icon = config.icon;
-  return (
-    <span className={`badge ${config.class}`}>
-      <Icon size={13} />
-      {config.label}
-    </span>
-  );
+  const map = {
+    DRAFT: { label: 'Draft', cls: 'badge-neutral' },
+    SUBMITTED: { label: 'Submitted', cls: 'badge-info' },
+    DOCUMENT_PROCESSING: { label: 'Processing', cls: 'badge-medium' },
+    VALIDATION_REQUIRED: { label: 'Needs Info', cls: 'badge-medium' },
+    RISK_ASSESSED: { label: 'Assessed', cls: 'badge-info' },
+    ENHANCED_REVIEW: { label: 'In Review', cls: 'badge-high' },
+    APPROVED: { label: 'Approved', cls: 'badge-low' },
+    REJECTED: { label: 'Rejected', cls: 'badge-critical' },
+    INVESTIGATION: { label: 'Investigating', cls: 'badge-high' },
+    CLOSED: { label: 'Closed', cls: 'badge-neutral' }
+  };
+  const cfg = map[s] || { label: formatEnumLabel(s), cls: 'badge-neutral' };
+  return <span className={`badge ${cfg.cls}`}>{cfg.label}</span>;
 };

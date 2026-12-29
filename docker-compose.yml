@@ -1,20 +1,18 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:16-alpine
     container_name: dcare_postgres
     environment:
-      POSTGRES_DB: dcare_db
-      POSTGRES_USER: dcare_user
-      POSTGRES_PASSWORD: dcare_secure_pass_2026
+      POSTGRES_DB: ${POSTGRES_DB:-dcare_db}
+      POSTGRES_USER: ${POSTGRES_USER:-dcare_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dcare_secure_pass_2026}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/migrations/01_init_schema.sql:/docker-entrypoint-initdb.d/01_init_schema.sql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dcare_user -d dcare_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dcare_user} -d ${POSTGRES_DB:-dcare_db}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -24,6 +22,11 @@ services:
     container_name: dcare_redis
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   ai-service:
     build:
@@ -32,12 +35,17 @@ services:
     container_name: dcare_ai_service
     ports:
       - "8000:8000"
+    environment:
+      DCARE_MODELS_DIR: /app/models
+      DCARE_UPLOAD_DIR: /app/uploaded-documents
+      DCARE_CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://backend:8080
     volumes:
       - ./models:/app/models
       - ./datasets:/app/datasets
       - ./uploaded-documents:/app/uploaded-documents
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
 
   backend:
     build:
@@ -47,15 +55,24 @@ services:
     ports:
       - "8080:8080"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/dcare_db
-      SPRING_DATASOURCE_USERNAME: dcare_user
-      SPRING_DATASOURCE_PASSWORD: dcare_secure_pass_2026
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-dcare_db}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-dcare_user}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-dcare_secure_pass_2026}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
       DCARE_AI_SERVICE_URL: http://ai-service:8000
+      DCARE_UPLOAD_DIR: /app/uploaded-documents
+      DCARE_MODELS_DIR: /app/models
+      DCARE_JWT_SECRET: ${DCARE_JWT_SECRET:-dcare_super_secure_jwt_secret_key_2026_dcare_platform_jwt_token_auth_32_bytes_min}
+      DCARE_CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+    volumes:
+      - ./models:/app/models
+      - ./uploaded-documents:/app/uploaded-documents
     depends_on:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
       ai-service:
         condition: service_started
 

@@ -1,12 +1,30 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { api } from '../api/client';
-import { ScrollText, Search, RefreshCw, Clock } from 'lucide-react';
+import { SkeletonTable } from '../components/LoadingStates';
+import { CustomSelect } from '../components/CustomSelect';
+import { DateInput } from '../components/DateInput';
+import { formatDateTime, prettyDate, formatEnumLabel, formatDisplayText, toIstIsoDate } from '../utils/dateFormat';
+import { Search, RefreshCw, X } from 'lucide-react';
+
+const ACTION_OPTIONS = [
+  { value: 'ALL', label: 'All Actions' },
+  { value: 'LOGIN', label: 'Login' },
+  { value: 'LOGOUT', label: 'Logout' },
+  { value: 'CLAIM_CREATED', label: 'Claim Created' },
+  { value: 'DOCUMENT_UPLOADED', label: 'Document Uploaded' },
+  { value: 'OCR_COMPLETED', label: 'OCR Completed' },
+  { value: 'FIELD_CORRECTED', label: 'Field Corrected' },
+  { value: 'RISK_CALCULATED', label: 'Risk Calculated' },
+  { value: 'DECISION_MADE', label: 'Decision Made' }
+];
 
 export const AuditLogsPage = () => {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterAction, setFilterAction] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
 
   useEffect(() => {
     loadLogs();
@@ -17,119 +35,136 @@ export const AuditLogsPage = () => {
     try {
       const data = await api.getAuditLogs();
       setLogs(data || []);
-    } catch (err) {
-      console.error(err);
     } finally {
       setLoading(false);
     }
   };
 
-  const filteredLogs = logs.filter((l) => {
-    const matchesAction = filterAction === 'ALL' || l.action === filterAction;
-    const matchesSearch =
-      l.userEmail?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.entityId?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.entityType?.toLowerCase().includes(searchTerm.toLowerCase());
+  const filteredLogs = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return logs.filter((l) => {
+      const matchesAction = filterAction === 'ALL' || l.action === filterAction;
+      const matchesSearch =
+        !q ||
+        l.userEmail?.toLowerCase().includes(q) ||
+        l.description?.toLowerCase().includes(q) ||
+        l.entityType?.toLowerCase().includes(q);
+      const dayIso = toIstIsoDate(l.createdAt);
+      const matchesFrom = !fromDate || (dayIso && dayIso >= fromDate);
+      const matchesTo = !toDate || (dayIso && dayIso <= toDate);
+      return matchesAction && matchesSearch && matchesFrom && matchesTo;
+    });
+  }, [logs, filterAction, searchTerm, fromDate, toDate]);
 
-    return matchesAction && matchesSearch;
-  });
+  const hasFilters = Boolean(searchTerm || filterAction !== 'ALL' || fromDate || toDate);
+  const clearAll = () => {
+    setSearchTerm('');
+    setFilterAction('ALL');
+    setFromDate('');
+    setToDate('');
+  };
 
   return (
-    <div className="page-wrapper space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+    <div className="page-wrapper">
+      <header className="yrp-header">
         <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight font-heading flex items-center gap-2">
-            <ScrollText size={24} className="text-blue-400" />
-            Immutable System Audit Trail
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Tamper-resistant event ledger capturing logins, OCR processing, field corrections, risk assessments, and reviewer decisions.
-          </p>
+          <h1 className="yrp-header__title">Audit Trail</h1>
+          <p className="yrp-header__sub">Complete log of logins, uploads, risk checks, and decisions.</p>
         </div>
 
-        <button onClick={loadLogs} className="dcare-btn-secondary">
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          <span>Refresh Ledger</span>
-        </button>
-      </div>
+        <div className="flex items-center flex-wrap gap-2">
+          <div className="relative w-56 sm:w-64">
+            <Search size={14} className="absolute left-3 top-2.5" style={{ color: 'var(--text-muted)' }} />
+            <input
+              type="text"
+              placeholder="Search user or event…"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="dcare-input h-9 pl-8 text-[13px]"
+            />
+          </div>
 
-      <div className="dcare-card p-4 flex flex-col md:flex-row gap-4 items-center justify-between">
-        <div className="relative w-full md:w-80">
-          <Search size={16} className="absolute left-3 top-3 text-slate-500" />
-          <input
-            type="text"
-            placeholder="Search user, action, description..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="dcare-input pl-9 text-xs"
-          />
+          <button type="button" onClick={loadLogs} className="dcare-btn-secondary h-9 px-2.5" title="Refresh">
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+          </button>
         </div>
+      </header>
 
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <span>Action Filter:</span>
-          <select
-            value={filterAction}
-            onChange={(e) => setFilterAction(e.target.value)}
-            className="dcare-select text-xs py-1.5"
-          >
-            <option value="ALL">All Actions</option>
-            <option value="LOGIN">LOGIN</option>
-            <option value="CLAIM_CREATED">CLAIM_CREATED</option>
-            <option value="DOCUMENT_UPLOADED">DOCUMENT_UPLOADED</option>
-            <option value="OCR_COMPLETED">OCR_COMPLETED</option>
-            <option value="FIELD_CORRECTED">FIELD_CORRECTED</option>
-            <option value="RISK_CALCULATED">RISK_CALCULATED</option>
-            <option value="DECISION_MADE">DECISION_MADE</option>
-          </select>
+      <section className="dcare-card p-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] gap-3 items-end">
+          <div>
+            <label htmlFor="audit-from" className="block text-[11.5px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+              From Date
+            </label>
+            <DateInput id="audit-from" size="sm" value={fromDate} onChange={setFromDate} showClear />
+          </div>
+          <div>
+            <label htmlFor="audit-to" className="block text-[11.5px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+              To Date
+            </label>
+            <DateInput id="audit-to" size="sm" value={toDate} onChange={setToDate} showClear />
+          </div>
+          <div>
+            <label htmlFor="audit-action" className="block text-[11.5px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+              Action
+            </label>
+            <CustomSelect id="audit-action" size="sm" value={filterAction} onChange={setFilterAction} options={ACTION_OPTIONS} />
+          </div>
+          <div className="flex items-end">
+            {hasFilters && (
+              <button type="button" onClick={clearAll} className="dcare-btn-secondary h-9 px-3 text-[12.5px]">
+                <X size={13} /> Clear
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div className="dcare-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="dcare-table">
-            <thead>
-              <tr>
-                <th>Timestamp</th>
-                <th>User / Initiator</th>
-                <th>Action</th>
-                <th>Target Entity</th>
-                <th>Description</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredLogs.length === 0 ? (
+      <div className="dcare-card p-0 overflow-hidden">
+        {loading ? (
+          <SkeletonTable rows={7} />
+        ) : filteredLogs.length === 0 ? (
+          <div className="p-6">
+            <div className="yrp-empty text-[13px]">
+              <strong style={{ color: 'var(--text-primary)' }}>No events found</strong>
+              <span>Try adjusting the search or date filter.</span>
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="dcare-table">
+              <thead>
                 <tr>
-                  <td colSpan={5} className="text-center text-slate-500 py-12">
-                    No audit records match the current filter.
-                  </td>
+                  <th>Time (IST)</th>
+                  <th>User</th>
+                  <th>Action</th>
+                  <th>Entity</th>
+                  <th>Details</th>
                 </tr>
-              ) : (
-                filteredLogs.map((l) => (
+              </thead>
+              <tbody>
+                {filteredLogs.map((l) => (
                   <tr key={l.id}>
-                    <td className="text-xs text-slate-400 font-mono whitespace-nowrap">
-                      {new Date(l.createdAt).toLocaleString()}
+                    <td className="whitespace-nowrap tabular-nums" title={formatDateTime(l.createdAt, { seconds: true })}>
+                      <div className="text-[12.5px] font-medium">{formatDateTime(l.createdAt)}</div>
+                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{prettyDate(l.createdAt)}</div>
                     </td>
-                    <td className="text-xs font-semibold text-slate-200">
-                      {l.userEmail}
-                    </td>
+                    <td className="text-[12.5px] font-medium">{l.userEmail}</td>
                     <td>
-                      <span className="font-mono text-xs font-bold text-blue-400 bg-blue-950/60 px-2 py-0.5 rounded border border-blue-800/40">
-                        {l.action}
-                      </span>
+                      <span className="badge badge-info">{formatEnumLabel(l.action)}</span>
                     </td>
-                    <td className="font-mono text-xs text-slate-400">
-                      {l.entityType}
+                    <td className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                      {formatEnumLabel(l.entityType)}
                     </td>
-                    <td className="text-xs text-slate-300">
-                      {l.description}
+                    <td className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
+                      {formatDisplayText(l.description)}
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
